@@ -228,7 +228,7 @@ function modelPickerHTML() {
       <label class="btn">Upload your photo
         <input type="file" id="upload-photo" accept="image/jpeg,image/png" hidden>
       </label>
-      ${state.uploadedPhoto ? `<span class="ok">Using: ${esc(state.uploadedName || 'your photo')} <button class="btn small" data-clear-upload>Use a sample model instead</button></span>` : '<span class="muted">JPEG/PNG, max 4 MB, one adult facing the camera.</span>'}
+      ${state.uploadedPhoto ? `<span class="ok">Using: ${esc(state.uploadedName || 'your photo')} <button class="btn small" data-clear-upload>Use a sample model instead</button></span>` : '<span class="muted">JPEG/PNG, max 4 MB, one adult (facing the camera works best).</span>'}
     </div>
   </div>`
 }

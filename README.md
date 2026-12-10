@@ -45,7 +45,9 @@ src/lookbook.js             localStorage lookbook
 api/tryon.js                POST /api/tryon — real implementation (503 until the key arrives)
 api/tryon/[id].js           GET  /api/tryon/:id — real implementation (503 until the key arrives)
 api/account.js              GET  /api/account — real implementation (503 until the key arrives)
+api/imageRefs.js            Resolve/upload image references (relative path → absolute URL, data URL → POST /images)
 public/assets/              Stock photos (Unsplash License) — never hotlinked
+tests/                      32 unit tests + e2e (Playwright + headless Firefox)
 ```
 
 ## Rules compliance (verified from the official rules, 9 Dec 2026)
@@ -54,7 +56,7 @@ public/assets/              Stock photos (Unsplash License) — never hotlinked
 - Stage 2 (equally weighted): Technological Implementation, Design, Potential Impact, Quality of the Idea.
 - Consent for every person whose image is processed or shown; **no images of minors**; all materials in English.
 - "Go beyond a thin wrapper around one API call" — the Fit Verdict Engine, Outfit Builder, Lookbook, cost-per-wear and credit-budget UX are the complete experience around the one API call.
-- Testing access: the deployed app is free to use until judging ends.
+- Testing access: once deployed, the app will be free to use until judging ends.
 
 ## Credit budget (100 total)
 

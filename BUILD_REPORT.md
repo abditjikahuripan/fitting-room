@@ -33,8 +33,8 @@ Vite + vanilla JS single-page app (`prototype/`, 4 routes: Rack / Fitting Room /
   other materials, these rules prevail."**
 - **Deadline conflict RESOLVED:** the event listing says 31 Dec 17:00 EST
   (= 1 Jan 05:00 WIB), the rules say 11:45 PM UTC (= 06:45 WIB). Per the
-  rules-prevail clause the authoritative close is **06:45 WIB**. BUILD_PLAN.md,
-  GOAL.md and INTEGRATION.md were corrected from 05:00 to 06:45 WIB.
+  rules-prevail clause the authoritative close is **06:45 WIB**. BUILD_PLAN.md
+  and INTEGRATION.md were corrected from 05:00 to 06:45 WIB.
 - **Clothsy docs** re-verified live 19:08–19:13 WIB (intro + errors pages):
   base `https://api.clothsyai.fabricvton.com/api/v1`; 1 credit per finished
   try-on, failures refunded; images JPEG/PNG ≤ 4 MB; poll every 2–3 s;
@@ -87,7 +87,7 @@ Vite + vanilla JS single-page app (`prototype/`, 4 routes: Rack / Fitting Room /
    images not yet loaded when captured). Removed `loading="lazy"` from rack
    and fitting-room garment images — the rack is the landing page and all 12
    garments must be visible immediately.
-8. **Deadline + judging dates corrected** in BUILD_PLAN.md, GOAL.md,
+8. **Deadline + judging dates corrected** in BUILD_PLAN.md and
    INTEGRATION.md (see above). **BUILD_PLAN §3/§5** corrected: person photos
    are stock models only per Bos's 7 Dec decision (no Bos photo).
 9. **Key-prefix wording:** `clothsy_live_…` is from the 7 Dec doc read, not
@@ -132,7 +132,8 @@ Vite + vanilla JS single-page app (`prototype/`, 4 routes: Rack / Fitting Room /
   the finding-10 fix went 2/4 and caught the real bugs.
 - Secret scan (9 Dec evening, excl. node_modules/dist): no real key anywhere;
   `clothsy_live` appears only as the documented format prefix in
-  INTEGRATION.md; `CLOTHSY_API_KEY` appears only as an env-var name; the
+  INTEGRATION.md and as the dummy value `clothsy_live_test` in
+  `tests/imageRefs.test.mjs` (not a real key); `CLOTHSY_API_KEY` appears only as an env-var name; the
   `api.clothsyai` host appears only in the server-side proxy (`api/`) and
   tests, never in browser code; no Bos photo; no email/phone/address in
   src/index.html/public/api/docs (the author name 'Abdilla Al Amin' appears

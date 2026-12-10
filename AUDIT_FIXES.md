@@ -1,5 +1,7 @@
 # AUDIT_FIXES.md — fixing all audit findings F1–F18
 
+> **Update 10 Des 2026:** repo publik sudah terbit di https://github.com/abditjikahuripan/fitting-room (commit b2e117a, 9 Des) — pernyataan "no public repo yet" di bawah ini adalah keadaan saat perbaikan (9 Des), bukan keadaan sekarang.
+
 **Audit:** `AUDIT.md`, independent audit completed 9 Dec 2026 ~19:45 WIB —
 verdict **PERLU PERBAIKAN** (1 Medium + 17 Small).
 **Fixes:** 9 Dec 2026 evening, by the fixer (per Bos: "kalo ada yg harus

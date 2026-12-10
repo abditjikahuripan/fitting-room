@@ -4,6 +4,8 @@ All photos are from **Unsplash** (https://unsplash.com), used under the **Unspla
 
 Three garment photos had small brand tags removed by editing on 9 Dec 2026 (audit F2): `white-shirt.jpg` ("nimble" label), `sage-tee.jpg` ("GRACE" labels), `denim-trucker.jpg` ("STORM RIDER" label) — the label areas were inpainted with the surrounding fabric (OpenCV Telea), so no readable third-party trademark remains. The scarlet gown photo was replaced the same day (audit F3) — see the rejected list.
 
+**Note (10 Des 2026, repo review R7):** the `floral-midi-dress.jpg` model was re-evaluated with fresh eyes — a young adult (early 20s), clearly an adult, no school/prom context — and passes the same F3 standard used for the other photos. No replacement needed.
+
 ## Sample models (`public/assets/models/`)
 
 | File | Unsplash photo ID | What it shows |

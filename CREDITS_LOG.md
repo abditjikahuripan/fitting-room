@@ -20,4 +20,4 @@ latency. Demo Mode costs 0 credits and is never logged here.
 
 | Date (WIB) | Garment | Person | Result | Latency | Credits used | Running total |
 |---|---|---|---|---|---|---|
-| — | — | — | _No live try-ons yet. The API key has not arrived (requested 7 Dec 2026; checked 8 Dec 20:00, 9 Dec 09:00 — still missing; organizer asked via Devpost forum 9 Dec ~09:58, no reply as of 9 Dec 19:20)._ | — | 0 | 0 / 100 |
+| — | — | — | _No live try-ons yet. The API key has not arrived (requested 7 Dec 2026; checked 8 Dec 20:00, 9 Dec 09:00 — still missing; organizer asked via Devpost forum 9 Dec ~09:58, no reply as of 10 Dec 16:38 WIB — forum still 0 comments, Gmail checked incl. Spam, no Clothsy email)._ | — | 0 | 0 / 100 |

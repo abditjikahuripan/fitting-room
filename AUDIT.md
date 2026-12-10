@@ -1,5 +1,7 @@
 # AUDIT INDEPENDEN — Prototipe HackTheFashion Global'26 "Fitting Room"
 
+> **Update 10 Des 2026:** repo publik sudah terbit di https://github.com/abditjikahuripan/fitting-room (commit b2e117a, 9 Des) — pernyataan "Belum ada repo publik" di bawah ini adalah keadaan saat audit (9 Des), bukan keadaan sekarang. Semua temuan F1–F18 sudah diperbaiki (lihat AUDIT_FIXES.md).
+
 **Auditor independen (bukan builder). Selesai 9 Des 2026 ~19:45 WIB. Read-only: tidak ada file yang diubah, tidak ada run Kaggle, tidak ada submit, tidak ada kontak penyelenggara, tidak ada uang keluar.**
 
 **Verdict: PERLU PERBAIKAN** — satu temuan Sedang (F1) yang menentukan apakah jalur live bisa jalan sama sekali saat kunci datang; dua temuan foto (F2–F3) sebaiknya diperbaiki sebelum submit; sisanya koreksi kecil. Demo Mode dan Fit Verdict Engine terverifikasi benar dan tidak terdampak temuan mana pun.
