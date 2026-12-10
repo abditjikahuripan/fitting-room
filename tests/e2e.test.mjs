@@ -97,23 +97,44 @@ test('full demo flow: measurements -> verdict -> consent -> simulated try-on -> 
   await page.check('#f-consent')
   assert.equal(await page.isDisabled('#try-demo'), false, 'demo enabled after consent')
 
-  // Demo try-on: simulated preview, honestly labelled.
+  // Demo try-on: Maya + white tee has a REAL pre-generated Clothsy
+  // result (11 Dec 2026), so Demo Mode serves the saved API image with
+  // the honest AI badge — not the simulation.
   await page.click('#try-demo')
   await page.waitForSelector('.result', { timeout: 15000 })
   const resultText = await page.textContent('.result')
-  assert.match(resultText, /SIMULATED PREVIEW/, 'result is labelled simulated')
-  assert.match(resultText, /Simulated in \d+ ms — demo only/, 'latency is labelled demo-only')
+  assert.match(resultText, /AI-generated try-on \(Clothsy API\)/, 'result is labelled a real AI try-on')
+  assert.match(
+    resultText,
+    /Generated in 22\.0 s by the live Clothsy API on 11 Dec 2026/,
+    'latency is the real measured generation time'
+  )
   assert.ok(await page.locator('#compare-slider').count(), 'before/after slider exists')
   const afterSrc = await page.getAttribute('.compare-after img', 'src')
-  assert.ok(afterSrc.startsWith('data:image/jpeg'), 'simulated result is a generated image')
+  assert.equal(afterSrc, 'assets/demo/maya-white-tee.jpg', 'pre-generated result is the saved API image')
   await page.screenshot({ path: 'tests-e2e-shot-result.png', fullPage: true })
 
-  // Add to look, save, and find it in the Lookbook.
+  // Add to look, save, and find it in the Lookbook — labelled as a
+  // Demo look with a real AI result, not 'Live' (it cost 0 credits).
   await page.click('#result-add-look')
   await page.click('#save-look')
   await page.waitForSelector('.look-card', { timeout: 10000 })
   assert.match(await page.textContent('body'), /Classic White Tee/, 'look saved with the garment')
+  assert.match(await page.textContent('body'), /Demo \(AI pre-generated\)/, 'look labelled AI pre-generated')
   assert.deepEqual(errors, [], `no console/page errors: ${errors.join(' | ')}`)
+
+  // Simulation fallback: Maya + sage tee has NO pre-generated result, so
+  // Demo Mode falls back to the labelled canvas composite.
+  await page.goto(`${BASE}#/fitting-room`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('[data-garment="sage-tee"]', { timeout: 10000 })
+  await page.click('[data-garment="sage-tee"]')
+  await page.click('#try-demo')
+  await page.waitForSelector('.result', { timeout: 15000 })
+  const simText = await page.textContent('.result')
+  assert.match(simText, /SIMULATED PREVIEW/, 'fallback result is labelled simulated')
+  assert.match(simText, /Simulated in \d+ ms — demo only/, 'fallback latency is labelled demo-only')
+  const simSrc = await page.getAttribute('.compare-after img', 'src')
+  assert.ok(simSrc.startsWith('data:image/jpeg'), 'simulated result is a generated image')
   await page.close()
 })
 

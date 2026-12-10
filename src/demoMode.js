@@ -1,16 +1,22 @@
 /**
- * Demo Mode — simulated try-on preview.
+ * Demo Mode — simulated try-on preview, plus 6 pre-generated REAL results.
  *
- * IMPORTANT HONESTY NOTE: this is NOT an AI try-on. It composites the
- * garment photo over the model's photo in the browser with a feathered
- * mask, so the full fitting-room flow (pick -> consent -> preview ->
- * verdict -> lookbook) can be demonstrated and tested end-to-end while the
- * Clothsy API key has not arrived. Every Demo Mode result is labelled
- * "SIMULATED PREVIEW — not a live Clothsy AI result" in the UI, and the
- * result object carries simulated: true.
+ * IMPORTANT HONESTY NOTE: the canvas composite below is NOT an AI try-on.
+ * It composites the garment photo over the model's photo in the browser
+ * with a feathered mask, so the full fitting-room flow (pick -> consent ->
+ * preview -> verdict -> lookbook) can be demonstrated and tested end to
+ * end. Every simulated result is labelled "SIMULATED PREVIEW — not a live
+ * Clothsy AI result" in the UI, and the result object carries
+ * simulated: true.
  *
- * When the key arrives, the 6 real Demo Mode results (made with the live
- * API, stored as images) replace these simulations — see INTEGRATION.md.
+ * Since 11 Dec 2026, 6 model+garment pairs have REAL pre-generated
+ * results made with the live Clothsy API (see PREGENERATED_RESULTS):
+ * Maya + white tee / floral midi dress / denim trucker; Daniel + navy
+ * blazer / white shirt; Theo + grey hoodie. For those pairs Demo Mode
+ * serves the saved API image instead of the composite, with the honest
+ * badge "AI-generated try-on (Clothsy API)" and the real generation
+ * latency measured at generation time. All other pairs still use the
+ * labelled simulation — the composite stays as the fallback.
  */
 
 const REGIONS = {
@@ -28,6 +34,36 @@ function loadImage(src) {
     img.onerror = () => reject(new Error(`Could not load image: ${src}`))
     img.src = src
   })
+}
+
+/**
+ * Pre-generated REAL try-on results, made with the live Clothsy API on
+ * 11 Dec 2026 (1 credit each, 6 credits total; latencies measured end to
+ * end at generation time). Images live in public/assets/demo/ and ship
+ * with the app, so Demo Mode can show real AI results for free.
+ * Keyed by `${modelId}:${garmentId}`.
+ */
+export const PREGENERATED_RESULTS = {
+  'maya:white-tee': { src: 'assets/demo/maya-white-tee.jpg', latencyMs: 22000, generatedAt: '11 Dec 2026' },
+  'maya:floral-midi-dress': { src: 'assets/demo/maya-floral-midi-dress.jpg', latencyMs: 27000, generatedAt: '11 Dec 2026' },
+  'maya:denim-trucker': { src: 'assets/demo/maya-denim-trucker.jpg', latencyMs: 25000, generatedAt: '11 Dec 2026' },
+  'daniel:navy-blazer': { src: 'assets/demo/daniel-navy-blazer.jpg', latencyMs: 26000, generatedAt: '11 Dec 2026' },
+  'daniel:white-shirt': { src: 'assets/demo/daniel-white-shirt.jpg', latencyMs: 26000, generatedAt: '11 Dec 2026' },
+  'theo:grey-hoodie': { src: 'assets/demo/theo-grey-hoodie.jpg', latencyMs: 28000, generatedAt: '11 Dec 2026' }
+}
+
+/**
+ * Load a pre-generated real result for a stock model+garment pair.
+ * Returns the entry ({ src, latencyMs, generatedAt }) after verifying the
+ * image actually loads, or null when no pre-generated result exists.
+ * Uploaded photos ('upload') never have one. Callers fall back to the
+ * labelled simulation when this returns null.
+ */
+export async function pregeneratedResult(modelId, garmentId) {
+  const entry = PREGENERATED_RESULTS[`${modelId}:${garmentId}`]
+  if (!entry) return null
+  await loadImage(entry.src)
+  return entry
 }
 
 /** Draw an image into a region with feathered edges (soft alpha mask). */

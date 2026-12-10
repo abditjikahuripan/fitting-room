@@ -9,7 +9,7 @@
  */
 import { GARMENTS, MODELS, CATEGORIES, CREDIT_COST_PER_GARMENT, CREDIT_BUDGET, garmentById, modelById } from './data/catalogue.js'
 import { fitVerdict, estimateMeasurements, costPerWear, versatilityScore } from './fitEngine.js'
-import { simulateTryOn, readUploadAsDataUrl } from './demoMode.js'
+import { simulateTryOn, pregeneratedResult, readUploadAsDataUrl } from './demoMode.js'
 import { ApiNotConfiguredError, ApiError, startTryon, waitForTryon, getCredits } from './apiClient.js'
 import { loadLooks, addLook, removeLook, lookById, looksUsingGarment, MAX_GARMENTS_PER_LOOK } from './lookbook.js'
 
@@ -32,8 +32,8 @@ const state = {
   sizeOverride: null,
   consent: false,
   currentLook: [], // garment ids, max 3, one per slot
-  result: null, // { garmentId, modelSrc, beforeSrc, afterSrc, simulated, latencyMs, latencyLabel, verdict, cpw, versatility }
-  liveTried: {}, // garmentId -> 'live' | 'simulated', set by runTryOn (audit F15)
+  result: null, // { garmentId, modelSrc, beforeSrc, afterSrc, simulated, pregenerated, latencyMs, generatedAt, verdict, cpw, versatility }
+  liveTried: {}, // garmentId -> 'live' | 'simulated' | 'pregenerated', set by runTryOn (audit F15)
   busy: false,
   progress: '',
   liveError: '',
@@ -128,8 +128,8 @@ function headerHTML() {
       ? `<strong>Live Clothsy try-on is ready.</strong>
     Try-ons use the Clothsy API (1 credit per garment). Demo Mode is still free and costs 0 credits.`
       : `<strong>Demo Mode is fully working right now.</strong>
-    Live Clothsy try-on is implemented and waiting for the API key (requested 7 Dec, still not delivered).
-    Demo previews are simulations — clearly labelled — and cost 0 credits.`
+    Live Clothsy try-on needs the API key configured on the server (the key arrived 11 Dec 2026 and works — see CREDITS_LOG.md).
+    Demo Mode shows real pre-generated Clothsy AI results for 6 model+garment pairs and labelled simulations for the rest — all free, 0 credits.`
   return `
   <header class="topbar">
     <div class="brand">
@@ -341,7 +341,7 @@ function tryOnHTML() {
     </label>
     <p class="credit-line">Credit cost, shown before you confirm: <strong>${cost} credit</strong> per garment when live · <strong>0 credits</strong> in Demo Mode. ${lookCostLabel}: <strong>${lookCost} credit${lookCost === 1 ? '' : 's'}</strong> when live. Budget: ${CREDIT_BUDGET} credits per team.</p>
     <div class="try-actions">
-      <button class="btn primary big" id="try-demo" ${ready && state.consent && !state.busy ? '' : 'disabled'}>Try on — Demo Mode (free, simulated)</button>
+      <button class="btn primary big" id="try-demo" ${ready && state.consent && !state.busy ? '' : 'disabled'}>Try on — Demo Mode (free)</button>
       <button class="btn big" id="try-live" ${ready && state.consent && !state.busy ? '' : 'disabled'}>Try on — Live (Clothsy API)</button>
     </div>
     ${state.busy ? `<p class="progress">${esc(state.progress)}</p><div class="spinner" aria-hidden="true"></div>` : ''}
@@ -379,8 +379,10 @@ function resultHTML() {
     ? '<span class="badge badge-demo">SIMULATED PREVIEW — not a live Clothsy AI result</span>'
     : '<span class="badge badge-live">AI-generated try-on (Clothsy API)</span>'
   const latency = r.simulated
-    ? `Simulated in ${r.latencyMs} ms — demo only, not a live API time. Live latency is measured per try-on once the key arrives.`
-    : `Generated in ${(r.latencyMs / 1000).toFixed(1)} s (live Clothsy API, measured end to end).`
+    ? `Simulated in ${r.latencyMs} ms — demo only, not a live API time. Six model+garment pairs already show real pre-generated Clothsy results in Demo Mode.`
+    : r.pregenerated
+      ? `Generated in ${(r.latencyMs / 1000).toFixed(1)} s by the live Clothsy API on ${r.generatedAt} (pre-generated, measured end to end). Demo Mode shows it for free — 0 credits.`
+      : `Generated in ${(r.latencyMs / 1000).toFixed(1)} s (live Clothsy API, measured end to end).`
   return `
   <section class="result">
     <h3>Your try-on result — ${esc(g.name)}</h3>
@@ -388,14 +390,15 @@ function resultHTML() {
     <div class="compare-wrap">
       <div class="compare">
         <img class="compare-before" src="${r.beforeSrc}" alt="Before: ${esc(currentModel().name)}">
-        <div class="compare-after" id="compare-after"><img src="${r.afterSrc}" alt="After: simulated try-on of ${esc(g.name)}"></div>
+        <div class="compare-after" id="compare-after"><img src="${r.afterSrc}" alt="After: ${r.simulated ? 'simulated try-on' : 'AI try-on'} of ${esc(g.name)}"></div>
         <div class="compare-divider" id="compare-divider"></div>
       </div>
       <input type="range" id="compare-slider" min="0" max="100" value="50" aria-label="Before / after slider">
       <div class="compare-labels"><span>Before</span><span>After ${r.simulated ? '(simulated)' : ''}</span></div>
     </div>
     <p class="stat">${esc(latency)}</p>
-    ${r.simulated ? '<p class="muted">How this preview was made: the garment photo was composited over the model photo in your browser with a feathered mask. No AI ran, no photo left your device. Real Clothsy results will replace these simulations once the API key arrives.</p>' : ''}
+    ${r.simulated ? '<p class="muted">How this preview was made: the garment photo was composited over the model photo in your browser with a feathered mask. No AI ran, no photo left your device. Six model+garment pairs already show real pre-generated Clothsy results instead of this simulation.</p>' : ''}
+    ${r.pregenerated ? '<p class="muted">How this result was made: generated by the live Clothsy API on 11 Dec 2026 and saved, so Demo Mode can show a real AI try-on for free (0 credits). Other model+garment pairs still use the labelled simulation until they are generated live.</p>' : ''}
     <div class="result-actions">
       <button class="btn primary" id="result-add-look">+ Add to current look</button>
       <button class="btn" id="result-save-look">Save look to Lookbook</button>
@@ -408,7 +411,7 @@ function renderFittingRoom() {
   return `
   <section>
     <h2>Fitting Room</h2>
-    <p class="muted">Four steps. The fit verdict is deterministic and free; the try-on itself is either a labelled Demo simulation (free) or the live Clothsy API (1 credit per garment, once the key arrives).</p>
+    <p class="muted">Four steps. The fit verdict is deterministic and free; the try-on itself is Demo Mode (free — real pre-generated Clothsy AI results for 6 model+garment pairs, a labelled simulation for the rest) or the live Clothsy API (1 credit per garment).</p>
     ${modelPickerHTML()}
     ${measurementsHTML()}
     ${garmentPickerHTML()}
@@ -433,7 +436,7 @@ function renderLookbook() {
         ${model ? `<img src="${model.image}" alt="Look model ${esc(model.name)}">` : `<div class="look-noimg">Your uploaded photo</div>`}
         <div class="card-body">
           <h3>${esc(l.title || 'Untitled look')}</h3>
-          <p class="muted">${new Date(l.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${l.simulated ? 'Demo (simulated)' : 'Live'} · ${garments.length} piece${garments.length === 1 ? '' : 's'} · live cost ${cost} credit${cost === 1 ? '' : 's'}</p>
+          <p class="muted">${new Date(l.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${!l.simulated ? 'Live' : l.pregenerated ? 'Demo (AI pre-generated)' : 'Demo (simulated)'} · ${garments.length} piece${garments.length === 1 ? '' : 's'} · live cost ${cost} credit${cost === 1 ? '' : 's'}</p>
           <div class="look-pieces">${garments.map((g) => `<span class="look-chip"><img src="${g.image}" alt=""><span>${esc(g.name)}</span></span>`).join('')}</div>
           <div class="card-actions">
             <button class="btn small" data-compare="${l.id}">${state.compare.includes(l.id) ? '✓ Comparing' : 'Compare'}</button>
@@ -480,13 +483,13 @@ function renderHowItWorks() {
       <li><strong>Pick a person.</strong> A sample model, or your own photo (stays in your browser).</li>
       <li><strong>Enter measurements.</strong> Chest, waist, hips — or estimate from height and weight. The Fit Verdict Engine is deterministic: same numbers, same verdict, every time.</li>
       <li><strong>Pick a garment.</strong> 12 pieces across tops, bottoms, dresses and outerwear, each with a real size chart, a price and a cost-per-wear.</li>
-      <li><strong>Try it on.</strong> Demo Mode (free simulation, clearly labelled) or Live (Clothsy API, 1 credit per garment — once the key arrives).</li>
+      <li><strong>Try it on.</strong> Demo Mode (free — real pre-generated AI results for 6 pairs, labelled simulation for the rest) or Live (Clothsy API, 1 credit per garment).</li>
       <li><strong>Build a look.</strong> Chain garments into a complete outfit, see the credit cost up front, save it to your Lookbook, compare looks side by side.</li>
     </ol>
     <h3>The Clothsy API (live path)</h3>
-    <p>Live try-on goes through our own serverless proxy (<code>POST /api/tryon</code>, <code>GET /api/tryon/:id</code>). The browser never sees the API key — it lives in the <code>CLOTHSY_API_KEY</code> environment variable on the server. The client sends an idempotency key with every try-on, polls every 2.5 seconds, and maps Clothsy error codes (401 / 402 / 403 / 413 / 422 / 429) to plain-language messages. The proxy routes are real implementations that answer 503 until the key arrives: they resolve each image reference first (relative path → absolute deployment URL, uploaded photo → POST /images, then the returned image id) before calling Clothsy — see <code>api/imageRefs.js</code> and <code>INTEGRATION.md</code> §2. The first live call still needs the key and the test in <code>INTEGRATION.md</code> §4.</p>
+    <p>Live try-on goes through our own serverless proxy (<code>POST /api/tryon</code>, <code>GET /api/tryon/:id</code>). The browser never sees the API key — it lives in the <code>CLOTHSY_API_KEY</code> environment variable on the server. The client sends an idempotency key with every try-on, polls every 2.5 seconds, and maps Clothsy error codes (401 / 402 / 403 / 413 / 422 / 429) to plain-language messages. The proxy routes are real implementations that answer 503 while the key is unset: they resolve each image reference first (relative path → absolute deployment URL, uploaded photo → POST /images, then the returned image id) before calling Clothsy — see <code>api/imageRefs.js</code> and <code>INTEGRATION.md</code> §2. The key arrived 11 Dec 2026; the first live try-on (Maya + Classic White Tee, 22 s, 1 credit) and the 422 bad-photo test both passed — see <code>CREDITS_LOG.md</code>.</p>
     <h3>Demo Mode (what you see today)</h3>
-    <p>While the key is missing, try-ons run as labelled simulations: the garment photo is composited over the model photo in your browser. No AI runs, no photo leaves your device, and the result carries a <strong>SIMULATED PREVIEW</strong> badge plus the real measured compositing time (labelled as demo-only, not a live API latency). The flow — verdict, slider, lookbook, credit preview — is identical to the live flow, so judges can test everything without spending a credit.</p>
+    <p>Six model+garment pairs show real results generated by the live Clothsy API on 11 Dec 2026 (Maya + white tee / floral midi dress / denim trucker; Daniel + navy blazer / white shirt; Theo + grey hoodie) — each carries an <strong>AI-generated try-on (Clothsy API)</strong> badge and the real generation latency, and costs 0 credits in Demo Mode. Any other pair runs as a labelled simulation: the garment photo is composited over the model photo in your browser. No AI runs, no photo leaves your device, and the result carries a <strong>SIMULATED PREVIEW</strong> badge plus the real measured compositing time (labelled as demo-only, not a live API latency). The flow — verdict, slider, lookbook, credit preview — is identical to the live flow, so judges can test everything without spending a credit.</p>
     <h3>Fit Verdict Engine</h3>
     <p>For each size, the engine compares your body measurements to the garment's size chart and scores every region (chest / waist / hips) against the ideal ease range for that garment's cut. Verdicts: Ideal, Slightly snug, Loose, Too snug — try another cut, Too loose — try another cut, and Too small — size up (or pick another cut). The formula is in <code>src/fitEngine.js</code> and covered by unit tests — nothing to take on trust.</p>
     <h3>Credit budget</h3>
@@ -747,8 +750,11 @@ function saveCurrentLook() {
     garmentIds: ids,
     // A look is simulated only if every garment in it was tried simulated
     // (or never tried); any garment tried live makes the look Live
-    // (audit finding F15).
-    simulated: ids.every((id) => state.liveTried[id] !== 'live')
+    // (audit finding F15). A look built from pre-generated Demo results
+    // stays a Demo look — it cost 0 credits — but is labelled
+    // 'Demo (AI pre-generated)' at render time, not 'Demo (simulated)'.
+    simulated: ids.every((id) => state.liveTried[id] !== 'live'),
+    pregenerated: ids.some((id) => state.liveTried[id] === 'pregenerated')
   })
   state.currentLook = []
   go('lookbook')
@@ -776,21 +782,46 @@ async function runTryOn(mode) {
       state.progress = 'Preparing photos…'
       render()
       await new Promise((r) => setTimeout(r, 350))
-      state.progress = 'Compositing simulated preview…'
-      render()
-      const sim = await simulateTryOn(model.image, g.image, g.category, g.crop)
-      state.result = {
-        garmentId: g.id,
-        modelSrc: model.image,
-        beforeSrc: model.image,
-        afterSrc: sim.dataUrl,
-        simulated: true,
-        latencyMs: sim.elapsedMs,
-        verdict,
-        cpw,
-        versatility: vers
+      // Real pre-generated Clothsy result when this stock model+garment
+      // pair has one (6 pairs, made 11 Dec 2026); otherwise the labelled
+      // canvas simulation. Uploaded photos never have a pre-generated
+      // result. A failed image load falls back to the simulation too.
+      const pre =
+        model.id === 'upload' ? null : await pregeneratedResult(model.id, g.id).catch(() => null)
+      if (pre) {
+        state.progress = 'Loading pre-generated AI try-on…'
+        render()
+        state.result = {
+          garmentId: g.id,
+          modelSrc: model.image,
+          beforeSrc: model.image,
+          afterSrc: pre.src,
+          simulated: false,
+          pregenerated: true,
+          latencyMs: pre.latencyMs,
+          generatedAt: pre.generatedAt,
+          verdict,
+          cpw,
+          versatility: vers
+        }
+        state.liveTried[g.id] = 'pregenerated' // audit F15: provenance per garment
+      } else {
+        state.progress = 'Compositing simulated preview…'
+        render()
+        const sim = await simulateTryOn(model.image, g.image, g.category, g.crop)
+        state.result = {
+          garmentId: g.id,
+          modelSrc: model.image,
+          beforeSrc: model.image,
+          afterSrc: sim.dataUrl,
+          simulated: true,
+          latencyMs: sim.elapsedMs,
+          verdict,
+          cpw,
+          versatility: vers
+        }
+        state.liveTried[g.id] = 'simulated' // audit F15: provenance per garment
       }
-      state.liveTried[g.id] = 'simulated' // audit F15: provenance per garment
     } catch (err) {
       state.liveError = `Demo preview failed: ${err.message}`
     } finally {

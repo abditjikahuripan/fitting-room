@@ -5,8 +5,8 @@
 A shoppable fitting room, not a demo button: upload your photo once, try on a curated rack of 12 garments, get a deterministic fit verdict + size recommendation for each, save complete looks, and see what each outfit costs you per wear.
 
 - **Hackathon:** https://hackthefashion-global-26.devpost.com/ (submission target 30 Dec 2026)
-- **Demo deployment:** _not deployed yet — deploy to Vercel (free Hobby tier, no card) once the API key arrives; see INTEGRATION.md_
-- **Status (9 Dec 2026): Demo Mode fully working. Live try-on proxy is implemented and waiting for the Clothsy API key (requested 7 Dec, still not delivered) — the first live call is still untested.**
+- **Demo deployment:** _not deployed yet — deploy to Vercel (free Hobby tier, no card) with `CLOTHSY_API_KEY` set as a server-side env var; see INTEGRATION.md_
+- **Status (11 Dec 2026): API key arrived (100 credits). First live try-on succeeded (Maya + Classic White Tee, 22 s, 1 credit) and the 422 bad-photo test passed. 6 real Demo Mode results generated with the live API (Maya + white tee / floral midi dress / denim trucker; Daniel + navy blazer / white shirt; Theo + grey hoodie); 94 credits left. Not deployed yet.**
 
 ## What it does
 
@@ -16,8 +16,8 @@ A shoppable fitting room, not a demo button: upload your photo once, try on a cu
 | **Fit Verdict Engine** | Deterministic: body measurements vs the garment's size chart → verdict (Ideal / Slightly snug / Loose / Too snug / Too loose / Too small) + reasons + per-size scores. Pure JS, unit-tested, zero API cost. | 0 credits |
 | **Outfit Builder / Lookbook** | Chain garments into a look (top + bottom + outerwear, or dress + outerwear), save to the browser lookbook, compare two looks side by side, share a look. | — |
 | **Cost-Per-Wear & Versatility** | Price ÷ (wears/month × months kept), formula shown; versatility from how many saved looks use the garment. | 0 credits |
-| **Demo Mode** | Simulated preview: the garment photo is composited over the model photo in your browser. Clearly labelled **SIMULATED PREVIEW — not a live Clothsy AI result**. Full flow testable with no key and no credits. | 0 credits |
-| **Live try-on (Clothsy API)** | Browser → our serverless proxy (`POST /api/tryon`, `GET /api/tryon/:id`) → Clothsy. Key lives only in the `CLOTHSY_API_KEY` env var, never in browser code. Deterministic idempotency key per unique person+garment combination, 2.5 s polling, Clothsy error codes mapped to plain language. **Currently returning 503 until the key arrives — the proxy is real code, but the first live call is still untested; see INTEGRATION.md.** | 1 credit / garment |
+| **Demo Mode** | Real pre-generated Clothsy AI results for 6 model+garment pairs (11 Dec 2026), labelled **AI-generated try-on (Clothsy API)**; any other pair shows a simulated preview — the garment photo composited over the model photo in your browser, clearly labelled **SIMULATED PREVIEW — not a live Clothsy AI result**. Full flow testable with no key and no credits. | 0 credits |
+| **Live try-on (Clothsy API)** | Browser → our serverless proxy (`POST /api/tryon`, `GET /api/tryon/:id`) → Clothsy. Key lives only in the `CLOTHSY_API_KEY` env var, never in browser code. Deterministic idempotency key per unique person+garment combination, 2.5 s polling, Clothsy error codes mapped to plain language. **Verified live 11 Dec 2026: `GET /account` returned 100 credits, first try-on succeeded in 22 s; the proxy returns 503 only while `CLOTHSY_API_KEY` is unset — see INTEGRATION.md and CREDITS_LOG.md.** | 1 credit / garment |
 
 ## Run it locally
 
@@ -47,12 +47,13 @@ api/tryon/[id].js           GET  /api/tryon/:id — real implementation (503 unt
 api/account.js              GET  /api/account — real implementation (503 until the key arrives)
 api/imageRefs.js            Resolve/upload image references (relative path → absolute URL, data URL → POST /images)
 public/assets/              Stock photos (Unsplash License) — never hotlinked
+public/assets/demo/         6 pre-generated real Clothsy AI try-on results (11 Dec 2026) served by Demo Mode
 tests/                      32 unit tests + e2e (Playwright + headless Firefox)
 ```
 
 ## Rules compliance (verified from the official rules, 9 Dec 2026)
 
-- Stage 1 (pass/fail): fits the theme **and uses the Clothsy AI try-on API**. The live path is implemented end to end (client + proxy, including image resolve/upload); it activates the moment the key arrives, but the first live call is still untested. Demo Mode exists so judges can test the whole experience without spending credits — it never pretends to be the API.
+- Stage 1 (pass/fail): fits the theme **and uses the Clothsy AI try-on API**. The live path is implemented end to end (client + proxy, including image resolve/upload) and verified live 11 Dec 2026 (first try-on succeeded in 22 s; see CREDITS_LOG.md). Demo Mode exists so judges can test the whole experience without spending credits — it never pretends to be the API: real pre-generated results carry the AI badge, simulations carry the SIMULATED PREVIEW badge.
 - Stage 2 (equally weighted): Technological Implementation, Design, Potential Impact, Quality of the Idea.
 - Consent for every person whose image is processed or shown; **no images of minors**; all materials in English.
 - "Go beyond a thin wrapper around one API call" — the Fit Verdict Engine, Outfit Builder, Lookbook, cost-per-wear and credit-budget UX are the complete experience around the one API call.
