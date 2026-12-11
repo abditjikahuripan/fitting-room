@@ -4,9 +4,9 @@
 
 A shoppable fitting room, not a demo button: upload your photo once, try on a curated rack of 12 garments, get a deterministic fit verdict + size recommendation for each, save complete looks, and see what each outfit costs you per wear.
 
-- **Hackathon:** https://hackthefashion-global-26.devpost.com/ (submission target 30 Dec 2026)
-- **Demo deployment:** _not deployed yet — deploy to Vercel (free Hobby tier, no card) with `CLOTHSY_API_KEY` set as a server-side env var; see INTEGRATION.md_
-- **Status (11 Dec 2026): API key arrived (100 credits). First live try-on succeeded (Maya + Classic White Tee, 22 s, 1 credit) and the 422 bad-photo test passed. 6 real Demo Mode results generated with the live API (Maya + white tee / floral midi dress / denim trucker; Daniel + navy blazer / white shirt; Theo + grey hoodie); 94 credits left. Not deployed yet.**
+- **Hackathon:** https://hackthefashion-global-26.devpost.com/
+- **Live demo:** https://fitting-room-sooty.vercel.app — deployed on Vercel (free Hobby tier, no card), `CLOTHSY_API_KEY` set as a server-side env var; see INTEGRATION.md. Free to use, no login.
+- **Status (11 Dec 2026): deployed and verified live — every tab clicked through on the production site (Rack, Fitting Room, Lookbook, How it works). First live try-on succeeded (Maya + Classic White Tee, measured 22 s, 1 credit) and the 422 bad-photo test passed. 6 real Demo Mode results were generated with the live API (Maya + white tee / floral midi dress / denim trucker; Daniel + navy blazer / white shirt; Theo + grey hoodie), measured generation times 22–28 s each.**
 
 ## What it does
 
@@ -42,13 +42,13 @@ src/fitEngine.js            Deterministic Fit Verdict Engine + cost-per-wear
 src/demoMode.js             Simulated preview (canvas composite, labelled)
 src/apiClient.js            Live client: idempotency, create, poll, errors
 src/lookbook.js             localStorage lookbook
-api/tryon.js                POST /api/tryon — real implementation (503 until the key arrives)
-api/tryon/[id].js           GET  /api/tryon/:id — real implementation (503 until the key arrives)
-api/account.js              GET  /api/account — real implementation (503 until the key arrives)
+api/tryon.js                POST /api/tryon — serverless proxy to Clothsy (503 while CLOTHSY_API_KEY is unset)
+api/tryon/[id].js           GET  /api/tryon/:id — poll a try-on (503 while CLOTHSY_API_KEY is unset)
+api/account.js              GET  /api/account — credit balance (503 while CLOTHSY_API_KEY is unset)
 api/imageRefs.js            Resolve/upload image references (relative path → absolute URL, data URL → POST /images)
 public/assets/              Stock photos (Unsplash License) — never hotlinked
 public/assets/demo/         6 pre-generated real Clothsy AI try-on results (11 Dec 2026) served by Demo Mode
-tests/                      32 unit tests + e2e (Playwright + headless Firefox)
+tests/                      40 unit tests + e2e (Playwright + headless Firefox)
 ```
 
 ## Rules compliance (verified from the official rules, 9 Dec 2026)
@@ -57,7 +57,7 @@ tests/                      32 unit tests + e2e (Playwright + headless Firefox)
 - Stage 2 (equally weighted): Technological Implementation, Design, Potential Impact, Quality of the Idea.
 - Consent for every person whose image is processed or shown; **no images of minors**; all materials in English.
 - "Go beyond a thin wrapper around one API call" — the Fit Verdict Engine, Outfit Builder, Lookbook, cost-per-wear and credit-budget UX are the complete experience around the one API call.
-- Testing access: once deployed, the app will be free to use until judging ends.
+- Testing access: the app is deployed at https://fitting-room-sooty.vercel.app and free to use (no login) until judging ends.
 
 ## Credit budget (100 total)
 
