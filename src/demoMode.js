@@ -59,6 +59,11 @@ export const PREGENERATED_RESULTS = {
  * Uploaded photos ('upload') never have one. Callers fall back to the
  * labelled simulation when this returns null.
  */
+/** Synchronous lookup of a pre-generated entry (no image load check). */
+export function pregeneratedEntry(modelId, garmentId) {
+  return PREGENERATED_RESULTS[`${modelId}:${garmentId}`] || null
+}
+
 export async function pregeneratedResult(modelId, garmentId) {
   const entry = PREGENERATED_RESULTS[`${modelId}:${garmentId}`]
   if (!entry) return null
@@ -155,7 +160,18 @@ export async function simulateTryOn(modelSrc, garmentSrc, garmentCategory, garme
   ctx.globalAlpha = 1
 
   const elapsedMs = Math.round(performance.now() - started)
-  return { dataUrl: canvas.toDataURL('image/jpeg', 0.88), elapsedMs, simulated: true }
+  // Small thumbnail so a saved look can keep its simulated preview in
+  // localStorage without blowing the quota.
+  const thumb = document.createElement('canvas')
+  thumb.width = 450
+  thumb.height = Math.round((450 * H) / W)
+  thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height)
+  return {
+    dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+    thumbDataUrl: thumb.toDataURL('image/jpeg', 0.82),
+    elapsedMs,
+    simulated: true
+  }
 }
 
 /** Load an uploaded user photo (File) as a data URL for the fitting room. */

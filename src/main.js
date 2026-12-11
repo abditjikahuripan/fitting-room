@@ -8,10 +8,13 @@
  * leave the browser.
  */
 import { GARMENTS, MODELS, CATEGORIES, CREDIT_COST_PER_GARMENT, CREDIT_BUDGET, garmentById, modelById } from './data/catalogue.js'
-import { fitVerdict, estimateMeasurements, costPerWear, versatilityScore } from './fitEngine.js'
-import { simulateTryOn, pregeneratedResult, readUploadAsDataUrl } from './demoMode.js'
+import { fitVerdict, estimateMeasurements, costPerWear, versatilityScore, validateBodyInputs } from './fitEngine.js'
+import { simulateTryOn, pregeneratedResult, pregeneratedEntry, readUploadAsDataUrl } from './demoMode.js'
 import { ApiNotConfiguredError, ApiError, startTryon, waitForTryon, getCredits } from './apiClient.js'
-import { loadLooks, addLook, removeLook, lookById, looksUsingGarment, MAX_GARMENTS_PER_LOOK } from './lookbook.js'
+import {
+  loadLooks, addLook, removeLook, lookById, looksUsingGarment, MAX_GARMENTS_PER_LOOK,
+  addGarmentToLook, findDuplicateLook
+} from './lookbook.js'
 
 const app = document.getElementById('app')
 
@@ -19,6 +22,7 @@ const state = {
   route: 'rack',
   category: 'All',
   modelId: 'maya',
+  modelChosen: false, // Maya is the stated default until the shopper picks
   uploadedPhoto: null, // data URL, in-memory only
   uploadedName: '',
   gender: 'women',
@@ -30,10 +34,18 @@ const state = {
   estimated: false,
   garmentId: null,
   sizeOverride: null,
+  sizeManual: false, // true only when the shopper picked a size themselves
+  estimateError: '',
+  notice: '', // transient feedback (look swaps, saves, duplicates…)
+  confirmDeleteId: null,
+  deletedLook: null, // for Undo after delete
   consent: false,
   currentLook: [], // garment ids, max 3, one per slot
   result: null, // { garmentId, modelSrc, beforeSrc, afterSrc, simulated, pregenerated, latencyMs, generatedAt, verdict, cpw, versatility }
-  liveTried: {}, // garmentId -> 'live' | 'simulated' | 'pregenerated', set by runTryOn (audit F15)
+  // `${modelId}:${garmentId}` -> { source: 'live'|'pregenerated'|'simulated', src }
+  // Provenance per piece, so a saved look can show the real try-on image
+  // and label each garment's source honestly (bug hunt 11 Dec).
+  tryResults: {},
   busy: false,
   progress: '',
   liveError: '',
@@ -51,37 +63,41 @@ function currentModel() {
   return modelById(state.modelId) || MODELS[0]
 }
 
+function bodyValidation() {
+  return validateBodyInputs(state)
+}
+
 function measurements() {
+  const { valid } = bodyValidation()
   const m = {}
-  for (const k of ['chest', 'waist', 'hips']) {
-    const v = Number(state[k])
-    if (v > 0) m[k] = v
-  }
+  for (const k of ['chest', 'waist', 'hips']) if (valid[k] != null) m[k] = valid[k]
   return Object.keys(m).length > 0 ? m : null
 }
 
-function slotOf(garment) {
-  if (garment.category === 'Dresses') return 'dress'
-  if (garment.category === 'Outerwear') return 'outerwear'
-  if (garment.category === 'Bottoms') return 'bottom'
-  return 'top'
-}
-
-/** Add a garment to the current look, respecting one-per-slot (dress replaces top+bottom). */
+/**
+ * Add a garment to the current look (one per slot; a dress replaces
+ * top+bottom). Always leaves visible feedback in state.notice — a slot
+ * swap must never happen silently (bug hunt 11 Dec).
+ */
 function addToLook(garmentId) {
   const g = garmentById(garmentId)
-  if (!g) return
-  const slot = slotOf(g)
-  let next = state.currentLook.filter((id) => {
-    const og = garmentById(id)
-    const os = slotOf(og)
-    if (slot === 'dress') return os === 'outerwear' // dress clears top + bottom
-    if (os === 'dress') return slot === 'outerwear' // top/bottom clear a dress
-    return os !== slot
-  })
-  next.push(garmentId)
-  if (next.length > MAX_GARMENTS_PER_LOOK) next = next.slice(-MAX_GARMENTS_PER_LOOK)
+  if (!g) return null
+  const { next, replacedIds, alreadyIn } = addGarmentToLook(state.currentLook, g, garmentById)
   state.currentLook = next
+  if (alreadyIn) {
+    state.notice = `${g.name} is already in your current look (${next.length}/${MAX_GARMENTS_PER_LOOK}).`
+  } else if (replacedIds.length > 0) {
+    const replaced = replacedIds.map((id) => garmentById(id)?.name).filter(Boolean).join(' and ')
+    state.notice = `${g.name} replaced ${replaced} in your look (${next.length}/${MAX_GARMENTS_PER_LOOK} pieces).`
+  } else {
+    state.notice = `Added ${g.name} to your look (${next.length}/${MAX_GARMENTS_PER_LOOK} pieces).`
+  }
+  return { replacedIds, alreadyIn }
+}
+
+function noticeHTML() {
+  if (!state.notice) return ''
+  return `<p class="notice-inline" role="status">${esc(state.notice)} <button class="btn small" data-dismiss-notice>Dismiss</button></p>`
 }
 
 function lookCreditCost() {
@@ -109,7 +125,9 @@ function routeFromHash() {
 window.addEventListener('hashchange', () => {
   state.route = routeFromHash()
   state.liveError = ''
+  state.confirmDeleteId = null
   render()
+  window.scrollTo(0, 0) // every tab starts at the top (bug hunt 11 Dec)
 })
 
 /* ---------------- shared chrome ---------------- */
@@ -119,7 +137,7 @@ function headerHTML() {
     state.liveStatus === 'ready'
       ? '<span class="badge badge-live">Live try-on: ready</span>'
       : state.liveStatus === 'unavailable'
-        ? '<span class="badge badge-warn">Live try-on: waiting for the Clothsy API key</span>'
+        ? '<span class="badge badge-warn">Live try-on: unavailable</span>'
         : '<span class="badge">Live try-on: checking…</span>'
   // The notice follows liveStatus — it must not keep saying "waiting for
   // the key" once live is ready (audit finding F7).
@@ -127,9 +145,11 @@ function headerHTML() {
     state.liveStatus === 'ready'
       ? `<strong>Live Clothsy try-on is ready.</strong>
     Try-ons use the Clothsy API (1 credit per garment). Demo Mode is still free and costs 0 credits.`
-      : `<strong>Demo Mode is fully working right now.</strong>
-    Live Clothsy try-on needs the API key configured on the server (the key arrived 11 Dec 2026 and works — see CREDITS_LOG.md).
-    Demo Mode shows real pre-generated Clothsy AI results for 6 model+garment pairs and labelled simulations for the rest — all free, 0 credits.`
+      : state.liveStatus === 'unavailable'
+        ? `<strong>Demo Mode is fully working right now.</strong>
+    Live try-on is currently unavailable on this deployment. Demo Mode shows real pre-generated Clothsy AI results for 6 model+garment pairs and labelled simulations for the rest — all free, 0 credits.`
+        : `<strong>Demo Mode is free — 0 credits.</strong>
+    It shows real pre-generated Clothsy AI results for 6 model+garment pairs and labelled simulations for the rest. Checking live try-on availability…`
   return `
   <header class="topbar">
     <div class="brand">
@@ -159,7 +179,10 @@ function footerHTML() {
 
 function render() {
   const view = ROUTES[state.route] || renderRack
-  app.innerHTML = headerHTML() + view() + footerHTML()
+  // Everything below the topbar lives in one centred container, so no
+  // tab hugs the left edge of a wide screen (bug hunt 11 Dec).
+  const [head, notice] = headerHTML().split('</header>')
+  app.innerHTML = `${head}</header><main class="page">${notice}${view()}${footerHTML()}</main>`
   afterRender()
 }
 
@@ -167,7 +190,7 @@ function render() {
 
 function garmentCard(g) {
   const cpw = costPerWear(g.price, g.wearsPerMonth)
-  const vers = versatilityScore(looksUsingGarment(g.id))
+  const vers = versatilityScore(looksUsingGarment(g.id), g.category)
   return `
   <article class="card">
     <img src="${g.image}" alt="${esc(g.name)}">
@@ -176,10 +199,12 @@ function garmentCard(g) {
       <p class="muted">${esc(g.category)} · ${esc(g.fabric)}</p>
       <p>${esc(g.blurb)}</p>
       <p class="stat">Cost per wear: <strong>${fmtMoney(cpw.perWear)}</strong> <span class="muted">(${esc(cpw.formula)})</span></p>
-      <p class="stat">Versatility: <strong>${vers.score}/100</strong> <span class="muted">· in ${vers.looks} saved look${vers.looks === 1 ? '' : 's'}</span></p>
+      <p class="stat">Versatility: <strong>${vers.score}/100</strong> <span class="muted">· starts at ${vers.base} for ${esc(g.category)} (staples pair with more), +${vers.perLook} per saved look · in ${vers.looks} saved look${vers.looks === 1 ? '' : 's'}</span></p>
       <div class="card-actions">
         <button class="btn primary" data-try="${g.id}">Try on</button>
-        <button class="btn" data-addlook="${g.id}">+ Add to look</button>
+        ${state.currentLook.includes(g.id)
+          ? `<button class="btn in-look" data-addlook="${g.id}" title="Remove from your current look">✓ In your look — remove</button>`
+          : `<button class="btn" data-addlook="${g.id}">+ Add to look</button>`}
       </div>
     </div>
   </article>`
@@ -201,6 +226,7 @@ function renderRack() {
     </div>
   </section>
   <section>
+    ${noticeHTML()}
     <div class="rack-head">
       <h2>The Rack</h2>
       <div class="filters">${CATEGORIES.map((c) => `<button class="chip ${state.category === c ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>
@@ -224,6 +250,9 @@ function modelPickerHTML() {
     <h3>1 · Choose a person photo</h3>
     <p class="muted">Sample models are openly licensed stock photos of adults. Or upload your own photo — it stays in your browser and is never sent anywhere in Demo Mode.</p>
     <div class="model-grid">${cards}</div>
+    ${state.uploadedPhoto
+      ? ''
+      : `<p class="ok">Selected model: ${esc(currentModel().name)}${state.modelChosen ? '' : ' (default — pick Daniel or Theo above, or upload your own photo, to change it)'}.</p>`}
     <div class="upload-row">
       <label class="btn">Upload your photo
         <input type="file" id="upload-photo" accept="image/jpeg,image/png" hidden>
@@ -235,10 +264,23 @@ function modelPickerHTML() {
 
 function measurementsSummaryHTML() {
   const m = measurements()
+  const { errors } = bodyValidation()
+  const rejected = ['chest', 'waist', 'hips'].filter((k) => errors[k])
+  const rejectedNote = rejected.length
+    ? ` <span class="warn">Not used: ${rejected.map((k) => `${k} ${esc(state[k])} cm (outside the plausible range)`).join(', ')} — see the message below.</span>`
+    : ''
   if (m) {
-    return `<span id="measurements-summary" class="ok">Measurements set: ${Object.entries(m).map(([k, v]) => `${k} ${v} cm`).join(' · ')}</span>`
+    return `<span id="measurements-summary" class="ok">Measurements set: ${Object.entries(m).map(([k, v]) => `${k} ${v} cm`).join(' · ')}${rejectedNote}</span>`
   }
-  return '<span id="measurements-summary" class="muted">Enter chest / waist / hips directly, or estimate them. The verdict needs at least one region.</span>'
+  return `<span id="measurements-summary" class="muted">Enter chest / waist / hips directly, or estimate them. The verdict needs at least one valid region.${rejectedNote}</span>`
+}
+
+function measurementErrorsHTML() {
+  const { errors } = bodyValidation()
+  const messages = Object.values(errors)
+  if (state.estimateError) messages.push(state.estimateError)
+  if (messages.length === 0) return '<div id="measurement-errors"></div>'
+  return `<div id="measurement-errors" class="error-box" role="alert">${messages.map((m) => `<p>${esc(m)}</p>`).join('')}</div>`
 }
 
 function measurementsHTML() {
@@ -254,10 +296,11 @@ function measurementsHTML() {
       </label>
       <label>Height (cm) <input id="f-height" type="number" min="120" max="220" value="${esc(state.heightCm)}" placeholder="e.g. 168"></label>
       <label>Weight (kg) <input id="f-weight" type="number" min="30" max="200" value="${esc(state.weightKg)}" placeholder="e.g. 62"></label>
-      <label>Chest (cm) <input id="f-chest" type="number" min="50" max="150" value="${esc(state.chest)}" placeholder="measure"></label>
-      <label>Waist (cm) <input id="f-waist" type="number" min="40" max="140" value="${esc(state.waist)}" placeholder="measure"></label>
-      <label>Hips (cm) <input id="f-hips" type="number" min="50" max="150" value="${esc(state.hips)}" placeholder="measure"></label>
+      <label>Chest (cm) <input id="f-chest" type="number" min="55" max="160" value="${esc(state.chest)}" placeholder="55–160"></label>
+      <label>Waist (cm) <input id="f-waist" type="number" min="45" max="160" value="${esc(state.waist)}" placeholder="45–160"></label>
+      <label>Hips (cm) <input id="f-hips" type="number" min="55" max="170" value="${esc(state.hips)}" placeholder="55–170"></label>
     </div>
+    ${measurementErrorsHTML()}
     <div class="form-actions">
       <button class="btn" id="estimate-btn">Estimate from height &amp; weight</button>
       ${state.estimated ? '<span class="warn">Measurements below are estimates from height/weight — measure with a tape for the most reliable verdict.</span>' : ''}
@@ -296,13 +339,25 @@ function verdictHTML(g) {
   const m = measurements()
   if (!g) return ''
   const cpw = costPerWear(g.price, g.wearsPerMonth)
-  const vers = versatilityScore(looksUsingGarment(g.id))
+  const vers = versatilityScore(looksUsingGarment(g.id), g.category)
   let verdictBlock = '<p class="muted">Add your measurements above to get a fit verdict for this garment.</p>'
   if (m) {
     const v = fitVerdict(g, m)
+    const selectedSize = state.sizeManual && state.sizeOverride ? state.sizeOverride : v.bestSize
     const sizeOptions = g.sizes
-      .map((s) => `<option value="${s}" ${s === (state.sizeOverride || v.bestSize) ? 'selected' : ''}>${s}</option>`)
+      .map((s) => `<option value="${s}" ${s === selectedSize ? 'selected' : ''}>${s}</option>`)
       .join('')
+    const stepsAway = Math.abs(g.sizes.indexOf(selectedSize) - g.sizes.indexOf(v.bestSize))
+    const selectedScore = v.perSize.find((s) => s.size === selectedSize)?.score
+    const sizeNotes = []
+    if (state.sizeManual && selectedSize !== v.bestSize) {
+      sizeNotes.push(`<p class="warn">You picked size ${esc(selectedSize)} yourself — the recommended best size for these measurements is ${esc(v.bestSize)}.</p>`)
+    }
+    if (stepsAway >= 2) {
+      sizeNotes.push(
+        `<p class="warn-box">⚠ Size ${esc(selectedSize)} is ${stepsAway} sizes away from the recommended ${esc(v.bestSize)} (fit score ${selectedScore}/100 vs ${v.bestScore}/100) — expect a ${g.sizes.indexOf(selectedSize) > g.sizes.indexOf(v.bestSize) ? 'much looser' : 'much tighter'} fit than intended.</p>`
+      )
+    }
     verdictBlock = `
     <div class="verdict">
       <div class="verdict-head"><span class="verdict-label ${verdictTone(v.verdict)}">${esc(v.verdict)}</span><span>Best size: <strong>${esc(v.bestSize)}</strong> · Fit score <strong>${v.bestScore}/100</strong></span></div>
@@ -311,6 +366,7 @@ function verdictHTML(g) {
       <label>Size to try on:
         <select id="f-size">${sizeOptions}</select>
       </label>
+      ${sizeNotes.join('')}
     </div>`
   }
   return `
@@ -318,7 +374,7 @@ function verdictHTML(g) {
     <h4>${esc(g.name)} — $${g.price} <span class="muted">· ${esc(g.fabric)}</span></h4>
     ${verdictBlock}
     <p class="stat">Cost per wear: <strong>${fmtMoney(cpw.perWear)}</strong> <span class="muted">(${esc(cpw.formula)})</span></p>
-    <p class="stat">Versatility: <strong>${vers.score}/100</strong> <span class="muted">· in ${vers.looks} saved look${vers.looks === 1 ? '' : 's'}</span></p>
+    <p class="stat">Versatility: <strong>${vers.score}/100</strong> <span class="muted">· starts at ${vers.base} for ${esc(g.category)}, +${vers.perLook} per saved look · in ${vers.looks} saved look${vers.looks === 1 ? '' : 's'}</span></p>
   </div>`
 }
 
@@ -352,7 +408,16 @@ function tryOnHTML() {
 }
 
 function lookBarHTML() {
-  if (state.currentLook.length === 0) return '<p class="muted">Your current look is empty — try on garments and add them here to build a complete outfit (max 3 pieces).</p>'
+  if (state.currentLook.length === 0) {
+    return `
+  <div class="lookbar">
+    <p class="muted">Your current look is empty — add garments with “+ Add to look” to build a complete outfit (max 3 pieces: top + bottom + outerwear, or dress + outerwear).</p>
+    <div class="lookbar-actions">
+      <button class="btn primary" id="save-look" disabled title="Add at least one garment to your current look first">Save look to Lookbook</button>
+      <span class="muted">Add at least one garment first — saving never silently includes the garment you merely selected.</span>
+    </div>
+  </div>`
+  }
   return `
   <div class="lookbar">
     <strong>Current look (${state.currentLook.length}/${MAX_GARMENTS_PER_LOOK}) — live cost ${lookCreditCost()} credit${lookCreditCost() === 1 ? '' : 's'} · demo cost 0:</strong>
@@ -383,10 +448,11 @@ function resultHTML() {
     : r.pregenerated
       ? `Generated in ${(r.latencyMs / 1000).toFixed(1)} s by the live Clothsy API on ${r.generatedAt} (pre-generated, measured end to end). Demo Mode shows it for free — 0 credits.`
       : `Generated in ${(r.latencyMs / 1000).toFixed(1)} s (live Clothsy API, measured end to end).`
+  const inLook = state.currentLook.includes(g.id)
   return `
   <section class="result">
-    <h3>Your try-on result — ${esc(g.name)}</h3>
-    <p>${badge}</p>
+    <h3>Your try-on result — ${esc(g.name)} on ${esc(currentModel().name)}</h3>
+    <div class="result-grid">
     <div class="compare-wrap">
       <div class="compare">
         <img class="compare-before" src="${r.beforeSrc}" alt="Before: ${esc(currentModel().name)}">
@@ -396,13 +462,19 @@ function resultHTML() {
       <input type="range" id="compare-slider" min="0" max="100" value="50" aria-label="Before / after slider">
       <div class="compare-labels"><span>Before</span><span>After ${r.simulated ? '(simulated)' : ''}</span></div>
     </div>
+    <div class="result-side">
+    <p>${badge}</p>
     <p class="stat">${esc(latency)}</p>
     ${r.simulated ? '<p class="muted">How this preview was made: the garment photo was composited over the model photo in your browser with a feathered mask. No AI ran, no photo left your device. Six model+garment pairs already show real pre-generated Clothsy results instead of this simulation.</p>' : ''}
     ${r.pregenerated ? '<p class="muted">How this result was made: generated by the live Clothsy API on 11 Dec 2026 and saved, so Demo Mode can show a real AI try-on for free (0 credits). Other model+garment pairs still use the labelled simulation until they are generated live.</p>' : ''}
     <div class="result-actions">
-      <button class="btn primary" id="result-add-look">+ Add to current look</button>
+      ${inLook
+        ? '<button class="btn primary in-look" id="result-add-look" disabled>✓ In your current look</button>'
+        : '<button class="btn primary" id="result-add-look">+ Add to current look</button>'}
       <button class="btn" id="result-save-look">Save look to Lookbook</button>
       <button class="btn" id="result-again">Try another garment</button>
+    </div>
+    </div>
     </div>
   </section>`
 }
@@ -411,6 +483,7 @@ function renderFittingRoom() {
   return `
   <section>
     <h2>Fitting Room</h2>
+    ${noticeHTML()}
     <p class="muted">Four steps. The fit verdict is deterministic and free; the try-on itself is Demo Mode (free — real pre-generated Clothsy AI results for 6 model+garment pairs, a labelled simulation for the rest) or the live Clothsy API (1 credit per garment).</p>
     ${modelPickerHTML()}
     ${measurementsHTML()}
@@ -423,25 +496,105 @@ function renderFittingRoom() {
 
 /* ---------------- Lookbook ---------------- */
 
+const SOURCE_LABELS = {
+  live: 'Live AI try-on (Clothsy API)',
+  pregenerated: 'AI pre-generated (Clothsy API, Demo Mode)',
+  simulated: 'Simulated preview (composite, not AI)',
+  'live-nosrc': 'Live AI try-on (image not saved with this look)',
+  'not-tried': 'Not tried on yet — garment photo'
+}
+
+/**
+ * Per-piece provenance for a saved look. New looks store pieces[]
+ * ({garmentId, source, src}); older looks fall back to the pre-generated
+ * map and the look-level flags. The label always matches the image.
+ */
+function pieceInfo(look, garment) {
+  const stored = (look.pieces || []).find((pc) => pc.garmentId === garment.id)
+  if (stored) return { garment, source: stored.source, src: stored.src || null }
+  const pre = look.modelId !== 'upload' ? pregeneratedEntry(look.modelId, garment.id) : null
+  if (pre) return { garment, source: 'pregenerated', src: pre.src }
+  if (look.simulated === false) return { garment, source: 'live-nosrc', src: null }
+  return { garment, source: 'not-tried', src: null }
+}
+
+function lookPieces(look) {
+  return (look.garmentIds || [])
+    .map((id) => garmentById(id))
+    .filter(Boolean)
+    .map((g) => pieceInfo(look, g))
+}
+
+/**
+ * The card's main image is a real try-on result — never the model's
+ * original photo. Priority: live result, pre-generated AI result,
+ * stored simulated preview; otherwise a simulated composite is
+ * generated in the browser (labelled as such) for stock models.
+ */
+function lookHeroHTML(look) {
+  const pieces = lookPieces(look)
+  const model = look.modelId === 'upload' ? null : modelById(look.modelId)
+  const rank = { live: 0, pregenerated: 1, simulated: 2 }
+  const withSrc = pieces.filter((pc) => pc.src).sort((a, b) => (rank[a.source] ?? 3) - (rank[b.source] ?? 3))
+  if (withSrc.length > 0) {
+    const hero = withSrc[0]
+    const others = pieces.length > 1 ? ' Other pieces are listed below.' : ''
+    return `
+      <img class="look-hero" src="${hero.src}" alt="Try-on result: ${esc(hero.garment.name)}${model ? ` on ${esc(model.name)}` : ''}">
+      <p class="look-hero-caption">${esc(hero.garment.name)} — ${esc(SOURCE_LABELS[hero.source] || hero.source)}.${others}</p>`
+  }
+  if (model && pieces.length > 0) {
+    const hero = pieces[0]
+    return `
+      <img class="look-hero" data-sim-hero="${esc(model.id)}:${esc(hero.garment.id)}" src="${hero.garment.image}" alt="Simulated preview of ${esc(hero.garment.name)} on ${esc(model.name)}">
+      <p class="look-hero-caption">${esc(hero.garment.name)} on ${esc(model.name)} — Simulated preview (composite generated in your browser, not AI).${pieces.length > 1 ? ' Other pieces are listed below.' : ''}</p>`
+  }
+  const first = pieces[0]
+  return `
+      ${first ? `<img class="look-hero" src="${first.garment.image}" alt="${esc(first.garment.name)} (garment photo)">` : '<div class="look-noimg">No image</div>'}
+      <p class="look-hero-caption">Garment photo — the try-on used your uploaded photo, which is never stored, so no result image was saved.</p>`
+}
+
+function lookSourceSummary(look) {
+  const sources = [...new Set(lookPieces(look).map((pc) => pc.source))]
+  if (sources.includes('live') || sources.includes('live-nosrc')) {
+    return sources.includes('pregenerated') ? 'Live + AI pre-generated' : 'Live'
+  }
+  if (sources.includes('pregenerated')) return 'Demo (AI pre-generated)'
+  if (sources.includes('simulated')) return 'Demo (simulated)'
+  return 'Not tried on yet'
+}
+
+function lookPiecesHTML(look) {
+  return `<ul class="look-piece-list">${lookPieces(look)
+    .map(
+      (pc) => `<li><img src="${pc.src || pc.garment.image}" alt=""><span><strong>${esc(pc.garment.name)}</strong> — ${esc(SOURCE_LABELS[pc.source] || pc.source)}</span></li>`
+    )
+    .join('')}</ul>`
+}
+
 function renderLookbook() {
   const looks = loadLooks()
   const compareLooks = state.compare.map((id) => lookById(id)).filter(Boolean)
   const cards = looks
     .map((l) => {
-      const model = l.modelId === 'upload' ? null : modelById(l.modelId)
       const garments = (l.garmentIds || []).map((id) => garmentById(id)).filter(Boolean)
       const cost = garments.length * CREDIT_COST_PER_GARMENT
+      const confirming = state.confirmDeleteId === l.id
       return `
       <article class="card look-card">
-        ${model ? `<img src="${model.image}" alt="Look model ${esc(model.name)}">` : `<div class="look-noimg">Your uploaded photo</div>`}
+        ${lookHeroHTML(l)}
         <div class="card-body">
           <h3>${esc(l.title || 'Untitled look')}</h3>
-          <p class="muted">${new Date(l.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${!l.simulated ? 'Live' : l.pregenerated ? 'Demo (AI pre-generated)' : 'Demo (simulated)'} · ${garments.length} piece${garments.length === 1 ? '' : 's'} · live cost ${cost} credit${cost === 1 ? '' : 's'}</p>
-          <div class="look-pieces">${garments.map((g) => `<span class="look-chip"><img src="${g.image}" alt=""><span>${esc(g.name)}</span></span>`).join('')}</div>
+          <p class="muted">${new Date(l.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${esc(lookSourceSummary(l))} · ${garments.length} piece${garments.length === 1 ? '' : 's'} · live cost ${cost} credit${cost === 1 ? '' : 's'}</p>
+          ${lookPiecesHTML(l)}
           <div class="card-actions">
             <button class="btn small" data-compare="${l.id}">${state.compare.includes(l.id) ? '✓ Comparing' : 'Compare'}</button>
             <button class="btn small" data-share="${l.id}">Share</button>
-            <button class="btn small danger" data-delete-look="${l.id}">Delete</button>
+            ${confirming
+              ? `<button class="btn small danger" data-delete-look="${l.id}">Confirm delete?</button>
+                 <button class="btn small" data-cancel-delete>Cancel</button>`
+              : `<button class="btn small danger" data-delete-look="${l.id}">Delete</button>`}
           </div>
         </div>
       </article>`
@@ -456,18 +609,29 @@ function renderLookbook() {
         ${compareLooks
           .map((l) => {
             const garments = (l.garmentIds || []).map((id) => garmentById(id)).filter(Boolean)
-            return `<div><h4>${esc(l.title || 'Look')}</h4><p class="muted">${garments.map((g) => esc(g.name)).join(' + ')}</p><p>Total: $${garments.reduce((s, g) => s + g.price, 0)} · live cost ${garments.length} credit${garments.length === 1 ? '' : 's'}</p></div>`
+            return `<div class="compare-look-col">${lookHeroHTML(l)}<h4>${esc(l.title || 'Look')}</h4>${lookPiecesHTML(l)}<p>Total: $${garments.reduce((s, g) => s + g.price, 0)} · live cost ${garments.length} credit${garments.length === 1 ? '' : 's'}</p></div>`
           })
           .join('')}
       </div>
       <button class="btn" id="clear-compare">Clear comparison</button>
     </section>`
       : ''
+  const undoBlock = state.deletedLook
+    ? `<p class="notice-inline" role="status">Deleted “${esc(state.deletedLook.title || 'look')}”. <button class="btn small" data-undo-delete>Undo</button> <button class="btn small" data-dismiss-notice>Dismiss</button></p>`
+    : ''
   return `
   <section>
     <h2>Lookbook</h2>
     <p class="muted">Saved looks live in this browser only. Build a look in the Fitting Room (top + bottom + outerwear, or dress + outerwear), save it here, compare two looks, share one.</p>
-    ${looks.length === 0 ? '<p>Nothing saved yet — go to the <a href="#/fitting-room">Fitting Room</a>, try something on, and save the look.</p>' : `<div class="grid">${cards}</div>`}
+    ${noticeHTML()}
+    ${undoBlock}
+    ${looks.length === 0
+      ? `<div class="empty-state">
+           <h3>No saved looks yet</h3>
+           <p>Your lookbook is empty. Head to the Fitting Room, try something on, add pieces to your look, and save it — it will appear here with its try-on image.</p>
+           <p><a class="btn primary big" href="#/fitting-room">Open the Fitting Room</a> <a class="btn big" href="#/rack">Browse the Rack</a></p>
+         </div>`
+      : `<div class="grid">${cards}</div>`}
     ${compareBlock}
   </section>`
 }
@@ -478,24 +642,38 @@ function renderHowItWorks() {
   return `
   <section class="how">
     <h2>How it works</h2>
+    <div class="how-grid">
+    <div class="how-card how-wide">
     <h3>The experience</h3>
     <ol>
-      <li><strong>Pick a person.</strong> A sample model, or your own photo (stays in your browser).</li>
+      <li><strong>Pick a person.</strong> A sample model (Maya is the stated default), or your own photo (stays in your browser).</li>
       <li><strong>Enter measurements.</strong> Chest, waist, hips — or estimate from height and weight. The Fit Verdict Engine is deterministic: same numbers, same verdict, every time.</li>
       <li><strong>Pick a garment.</strong> 12 pieces across tops, bottoms, dresses and outerwear, each with a real size chart, a price and a cost-per-wear.</li>
       <li><strong>Try it on.</strong> Demo Mode (free — real pre-generated AI results for 6 pairs, labelled simulation for the rest) or Live (Clothsy API, 1 credit per garment).</li>
       <li><strong>Build a look.</strong> Chain garments into a complete outfit, see the credit cost up front, save it to your Lookbook, compare looks side by side.</li>
     </ol>
+    </div>
+    <div class="how-card">
     <h3>The Clothsy API (live path)</h3>
     <p>Live try-on goes through our own serverless proxy (<code>POST /api/tryon</code>, <code>GET /api/tryon/:id</code>). The browser never sees the API key — it lives in the <code>CLOTHSY_API_KEY</code> environment variable on the server. The client sends an idempotency key with every try-on, polls every 2.5 seconds, and maps Clothsy error codes (401 / 402 / 403 / 413 / 422 / 429) to plain-language messages. The proxy routes are real implementations that answer 503 while the key is unset: they resolve each image reference first (relative path → absolute deployment URL, uploaded photo → POST /images, then the returned image id) before calling Clothsy — see <code>api/imageRefs.js</code> and <code>INTEGRATION.md</code> §2. The key arrived 11 Dec 2026; the first live try-on (Maya + Classic White Tee, 22 s, 1 credit) and the 422 bad-photo test both passed — see <code>CREDITS_LOG.md</code>.</p>
+    </div>
+    <div class="how-card">
     <h3>Demo Mode (what you see today)</h3>
     <p>Six model+garment pairs show real results generated by the live Clothsy API on 11 Dec 2026 (Maya + white tee / floral midi dress / denim trucker; Daniel + navy blazer / white shirt; Theo + grey hoodie) — each carries an <strong>AI-generated try-on (Clothsy API)</strong> badge and the real generation latency, and costs 0 credits in Demo Mode. Any other pair runs as a labelled simulation: the garment photo is composited over the model photo in your browser. No AI runs, no photo leaves your device, and the result carries a <strong>SIMULATED PREVIEW</strong> badge plus the real measured compositing time (labelled as demo-only, not a live API latency). The flow — verdict, slider, lookbook, credit preview — is identical to the live flow, so judges can test everything without spending a credit.</p>
+    </div>
+    <div class="how-card">
     <h3>Fit Verdict Engine</h3>
     <p>For each size, the engine compares your body measurements to the garment's size chart and scores every region (chest / waist / hips) against the ideal ease range for that garment's cut. Verdicts: Ideal, Slightly snug, Loose, Too snug — try another cut, Too loose — try another cut, and Too small — size up (or pick another cut). The formula is in <code>src/fitEngine.js</code> and covered by unit tests — nothing to take on trust.</p>
+    </div>
+    <div class="how-card">
     <h3>Credit budget</h3>
     <p>100 try-ons per team, 1 credit per finished try-on, failures refunded automatically. The app shows the credit cost <em>before</em> you confirm, never runs the same person+garment twice (idempotency key per combination), and logs every live try-on in <code>CREDITS_LOG.md</code>. Demo Mode costs 0 credits.</p>
+    </div>
+    <div class="how-card">
     <h3>Responsible use</h3>
     <p>Every try-on requires a consent tick: the person in the photo is an adult who agreed, and you have the right to use both images. No photos of minors, no deceptive or explicit content. Uploaded photos are processed locally in Demo Mode and never uploaded anywhere.</p>
+    </div>
+    </div>
   </section>`
 }
 
@@ -508,6 +686,25 @@ function renderHowItWorks() {
  * try-on buttons, and clicking a checkbox is a discrete action).
  */
 function refreshVerdict() {
+  // The size dropdown follows the new best size after measurements
+  // change, unless the shopper picked a size themselves (then the
+  // verdict block shows a note instead of silently overriding them).
+  if (!state.sizeManual) state.sizeOverride = null
+  const errorsEl = document.getElementById('measurement-errors')
+  if (errorsEl) {
+    const tmp = document.createElement('div')
+    tmp.innerHTML = measurementErrorsHTML()
+    errorsEl.replaceWith(tmp.firstElementChild)
+  }
+  const { errors } = bodyValidation()
+  const fieldIds = { heightCm: 'f-height', weightKg: 'f-weight', chest: 'f-chest', waist: 'f-waist', hips: 'f-hips' }
+  for (const [field, id] of Object.entries(fieldIds)) {
+    const input = document.getElementById(id)
+    if (input) {
+      input.classList.toggle('invalid', Boolean(errors[field]))
+      input.setAttribute('aria-invalid', errors[field] ? 'true' : 'false')
+    }
+  }
   const detail = document.getElementById('garment-detail')
   if (detail && state.garmentId) {
     const g = garmentById(state.garmentId)
@@ -529,6 +726,8 @@ function bindSizeSelect() {
   if (sizeEl) {
     sizeEl.addEventListener('change', () => {
       state.sizeOverride = sizeEl.value
+      state.sizeManual = true
+      refreshVerdict() // show the manual-pick note / far-size warning
     })
   }
 }
@@ -554,13 +753,14 @@ function syncMeasurementsFromForm() {
   state.chest = get('f-chest')
   state.waist = get('f-waist')
   state.hips = get('f-hips')
-  const sizeEl = document.getElementById('f-size')
-  if (sizeEl) state.sizeOverride = sizeEl.value
+  // Deliberately NOT reading #f-size here: syncing the form must not pin
+  // the previously shown size as an override when measurements change.
   const consentEl = document.getElementById('f-consent')
   if (consentEl) state.consent = consentEl.checked
 }
 
 let delegatedBound = false
+let validationTimer = null
 function bindDelegatedOnce() {
   if (delegatedBound) return
   delegatedBound = true
@@ -575,11 +775,23 @@ function bindDelegatedOnce() {
     go('fitting-room')
   })
   bind(app, 'click', '[data-addlook]', (t) => {
-    addToLook(t.dataset.addlook)
+    const id = t.dataset.addlook
+    if (state.currentLook.includes(id)) {
+      state.currentLook = state.currentLook.filter((x) => x !== id)
+      state.notice = `Removed ${garmentById(id)?.name || 'garment'} from your look (${state.currentLook.length}/${MAX_GARMENTS_PER_LOOK} pieces).`
+    } else {
+      addToLook(id) // sets the added/replaced feedback notice
+    }
+    render()
+  })
+  bind(app, 'click', '[data-dismiss-notice]', () => {
+    state.notice = ''
+    state.deletedLook = null
     render()
   })
   bind(app, 'click', '[data-model]', (t) => {
     state.modelId = t.dataset.model
+    state.modelChosen = true
     state.uploadedPhoto = null
     state.uploadedName = ''
     state.result = null
@@ -589,6 +801,7 @@ function bindDelegatedOnce() {
     syncMeasurementsFromForm()
     state.garmentId = t.dataset.garment
     state.sizeOverride = null
+    state.sizeManual = false
     state.result = null
     render()
   })
@@ -602,8 +815,29 @@ function bindDelegatedOnce() {
     render()
   })
   bind(app, 'click', '[data-delete-look]', (t) => {
-    removeLook(t.dataset.deleteLook)
-    state.compare = state.compare.filter((id) => id !== t.dataset.deleteLook)
+    const id = t.dataset.deleteLook
+    if (state.confirmDeleteId !== id) {
+      state.confirmDeleteId = id // first click arms the confirmation
+      render()
+      return
+    }
+    state.deletedLook = lookById(id) // kept for Undo
+    removeLook(id)
+    state.compare = state.compare.filter((x) => x !== id)
+    state.confirmDeleteId = null
+    state.notice = ''
+    render()
+  })
+  bind(app, 'click', '[data-cancel-delete]', () => {
+    state.confirmDeleteId = null
+    render()
+  })
+  bind(app, 'click', '[data-undo-delete]', () => {
+    if (state.deletedLook) {
+      addLook(state.deletedLook) // same id/createdAt: a true restore
+      state.notice = `Restored “${state.deletedLook.title || 'look'}”.`
+      state.deletedLook = null
+    }
     render()
   })
   bind(app, 'click', '[data-compare]', (t) => {
@@ -656,12 +890,22 @@ function afterRender() {
       // Consent: full render — the try-on buttons depend on it.
       // Measurements: targeted refresh only (see refreshVerdict) so the
       // form inputs are never replaced while the shopper is typing.
-      if (id === 'f-size') state.sizeOverride = el.value
-      else if (id === 'f-consent') render()
+      if (id === 'f-size') {
+        state.sizeOverride = el.value
+        state.sizeManual = true
+        refreshVerdict()
+      } else if (id === 'f-consent') render()
       else refreshVerdict()
     })
     if (id.startsWith('f-') && el.tagName === 'INPUT') {
-      el.addEventListener('input', () => syncMeasurementsFromForm())
+      el.addEventListener('input', () => {
+        syncMeasurementsFromForm()
+        // Validate live (debounced) so the error box appears while
+        // typing — not on blur, where inserting it would shift the
+        // layout and swallow the shopper's next click.
+        clearTimeout(validationTimer)
+        validationTimer = setTimeout(refreshVerdict, 350)
+      })
     }
   }
 
@@ -671,9 +915,13 @@ function afterRender() {
       syncMeasurementsFromForm()
       const est = estimateMeasurements({ heightCm: state.heightCm, weightKg: state.weightKg, gender: state.gender })
       if (!est) {
-        alert('Enter a height (120–220 cm) and weight (30–200 kg) first.')
+        state.estimateError =
+          'Estimate needs a valid height (120–220 cm) and weight (30–200 kg) — ' +
+          `you entered height “${state.heightCm || '—'}” and weight “${state.weightKg || '—'}”, so nothing was estimated.`
+        refreshVerdict()
         return
       }
+      state.estimateError = ''
       state.chest = String(est.chest)
       state.waist = String(est.waist)
       state.hips = String(est.hips)
@@ -688,11 +936,12 @@ function afterRender() {
   if (tryLive) tryLive.addEventListener('click', () => runTryOn('live'))
 
   const saveLookBtn = document.getElementById('save-look')
-  if (saveLookBtn) saveLookBtn.addEventListener('click', () => saveCurrentLook())
+  if (saveLookBtn) saveLookBtn.addEventListener('click', () => saveCurrentLook(false))
   const clearLookBtn = document.getElementById('clear-look')
   if (clearLookBtn) {
     clearLookBtn.addEventListener('click', () => {
       state.currentLook = []
+      state.notice = 'Cleared your current look.'
       render()
     })
   }
@@ -704,7 +953,7 @@ function afterRender() {
     })
   }
   const resultSave = document.getElementById('result-save-look')
-  if (resultSave) resultSave.addEventListener('click', () => saveCurrentLook())
+  if (resultSave) resultSave.addEventListener('click', () => saveCurrentLook(true))
   const resultAgain = document.getElementById('result-again')
   if (resultAgain) {
     resultAgain.addEventListener('click', () => {
@@ -734,29 +983,87 @@ function afterRender() {
     slider.addEventListener('input', update)
     update()
   }
+
+  hydrateSimulatedHeroes()
 }
 
-function saveCurrentLook() {
-  if (state.currentLook.length === 0 && !state.result) {
-    alert('Try on a garment first, then save the look.')
+const simHeroCache = new Map()
+/**
+ * Look cards whose hero piece has no stored try-on image get a labelled
+ * simulated composite generated in the browser (0 credits, nothing
+ * uploaded) instead of the model's original photo.
+ */
+function hydrateSimulatedHeroes() {
+  for (const img of document.querySelectorAll('[data-sim-hero]')) {
+    const key = img.dataset.simHero
+    if (simHeroCache.has(key)) {
+      img.src = simHeroCache.get(key)
+      continue
+    }
+    const [modelId, garmentId] = key.split(':')
+    const model = modelById(modelId)
+    const garment = garmentById(garmentId)
+    if (!model || !garment) continue
+    simulateTryOn(model.image, garment.image, garment.category, garment.crop)
+      .then((sim) => {
+        simHeroCache.set(key, sim.thumbDataUrl || sim.dataUrl)
+        img.src = simHeroCache.get(key)
+      })
+      .catch(() => {
+        /* garment photo stays, caption already explains the preview */
+      })
+  }
+}
+
+/**
+ * Save the current look. includeResult=true is only for the result
+ * panel's own "Save look" button (the result garment joins the look
+ * explicitly, with any slot swap reported). The look-bar Save never
+ * silently includes the merely-selected garment, and an identical
+ * look (same model + pieces) is never duplicated.
+ */
+function saveCurrentLook(includeResult) {
+  let swapNote = ''
+  if (includeResult && state.result && !state.currentLook.includes(state.result.garmentId)) {
+    const { replacedIds } = addToLook(state.result.garmentId)
+    if (replacedIds.length > 0) {
+      swapNote = ` (${garmentById(state.result.garmentId).name} replaced ${replacedIds.map((id) => garmentById(id)?.name).filter(Boolean).join(' and ')})`
+    }
+  }
+  if (state.currentLook.length === 0) {
+    state.notice = 'Your current look is empty — add at least one garment with “+ Add to look” before saving.'
+    render()
     return
   }
   const ids = [...state.currentLook]
-  if (state.result && !ids.includes(state.result.garmentId)) ids.push(state.result.garmentId)
+  const modelId = state.uploadedPhoto ? 'upload' : state.modelId
+  const pieces = ids.map((id) => {
+    const tried = state.tryResults[`${modelId}:${id}`]
+    if (tried) return { garmentId: id, source: tried.source, src: tried.src }
+    const pre = modelId !== 'upload' ? pregeneratedEntry(modelId, id) : null
+    if (pre) return { garmentId: id, source: 'pregenerated', src: pre.src }
+    return { garmentId: id, source: 'not-tried', src: null }
+  })
+  const candidate = { modelId, garmentIds: ids }
+  if (findDuplicateLook(loadLooks(), candidate)) {
+    state.notice =
+      'This exact look (same model, same pieces) is already in your Lookbook — it was not saved twice, so Versatility stays honest.'
+    render()
+    return
+  }
   const names = ids.map((id) => garmentById(id).name).join(' + ')
   addLook({
     title: names || 'Untitled look',
-    modelId: state.uploadedPhoto ? 'upload' : state.modelId,
+    modelId,
     garmentIds: ids,
-    // A look is simulated only if every garment in it was tried simulated
-    // (or never tried); any garment tried live makes the look Live
-    // (audit finding F15). A look built from pre-generated Demo results
-    // stays a Demo look — it cost 0 credits — but is labelled
-    // 'Demo (AI pre-generated)' at render time, not 'Demo (simulated)'.
-    simulated: ids.every((id) => state.liveTried[id] !== 'live'),
-    pregenerated: ids.some((id) => state.liveTried[id] === 'pregenerated')
+    pieces,
+    // Look-level flags kept for older readers: a look counts as Live
+    // only if a piece was actually tried live (audit finding F15).
+    simulated: !pieces.some((pc) => pc.source === 'live'),
+    pregenerated: pieces.some((pc) => pc.source === 'pregenerated')
   })
   state.currentLook = []
+  state.notice = `Saved look: ${names}${swapNote}.`
   go('lookbook')
 }
 
@@ -775,7 +1082,7 @@ async function runTryOn(mode) {
   const m = measurements()
   const verdict = m ? fitVerdict(g, m) : null
   const cpw = costPerWear(g.price, g.wearsPerMonth)
-  const vers = versatilityScore(looksUsingGarment(g.id))
+  const vers = versatilityScore(looksUsingGarment(g.id), g.category)
 
   if (mode === 'demo') {
     try {
@@ -804,7 +1111,7 @@ async function runTryOn(mode) {
           cpw,
           versatility: vers
         }
-        state.liveTried[g.id] = 'pregenerated' // audit F15: provenance per garment
+        state.tryResults[`${model.id}:${g.id}`] = { source: 'pregenerated', src: pre.src }
       } else {
         state.progress = 'Compositing simulated preview…'
         render()
@@ -820,7 +1127,7 @@ async function runTryOn(mode) {
           cpw,
           versatility: vers
         }
-        state.liveTried[g.id] = 'simulated' // audit F15: provenance per garment
+        state.tryResults[`${model.id}:${g.id}`] = { source: 'simulated', src: sim.thumbDataUrl || sim.dataUrl }
       }
     } catch (err) {
       state.liveError = `Demo preview failed: ${err.message}`
@@ -870,12 +1177,12 @@ async function runTryOn(mode) {
       cpw,
       versatility: vers
     }
-    state.liveTried[g.id] = 'live' // audit F15: provenance per garment
+    state.tryResults[`${model.id}:${g.id}`] = { source: 'live', src: done.resultUrl }
   } catch (err) {
     if (err instanceof ApiNotConfiguredError) {
       state.liveStatus = 'unavailable'
       state.liveError =
-        'Live try-on is not available yet: the Clothsy API key has not arrived (requested 7 Dec, still waiting). Demo Mode above works right now and costs 0 credits.'
+        'Live try-on is not available on this deployment right now (the server API key is not configured). Demo Mode above works right now and costs 0 credits.'
     } else if (err instanceof ApiError) {
       state.liveError = `Live try-on failed: ${err.message}`
     } else {

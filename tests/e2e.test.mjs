@@ -65,7 +65,7 @@ test('rack renders 12 garments and the demo banner', async () => {
   await page.goto(BASE, { waitUntil: 'networkidle' })
   await page.waitForSelector('.card', { timeout: 10000 })
   assert.equal(await page.locator('.grid .card').count(), 12, '12 garment cards')
-  assert.match(await page.textContent('body'), /Demo Mode is fully working/)
+  assert.match(await page.textContent('body'), /Demo Mode is (free|fully working)/)
   assert.deepEqual(errors, [], `no console/page errors: ${errors.join(' | ')}`)
   await page.screenshot({ path: 'tests-e2e-shot-rack.png', fullPage: true })
   await page.close()
@@ -121,6 +121,13 @@ test('full demo flow: measurements -> verdict -> consent -> simulated try-on -> 
   await page.waitForSelector('.look-card', { timeout: 10000 })
   assert.match(await page.textContent('body'), /Classic White Tee/, 'look saved with the garment')
   assert.match(await page.textContent('body'), /Demo \(AI pre-generated\)/, 'look labelled AI pre-generated')
+  // The look card's main image is the try-on result, not Maya's original photo.
+  assert.equal(
+    await page.getAttribute('.look-card .look-hero', 'src'),
+    'assets/demo/maya-white-tee.jpg',
+    'look card shows the pre-generated try-on image'
+  )
+  assert.match(await page.textContent('.look-card'), /AI pre-generated \(Clothsy API, Demo Mode\)/, 'per-piece source label')
   assert.deepEqual(errors, [], `no console/page errors: ${errors.join(' | ')}`)
 
   // Simulation fallback: Maya + sage tee has NO pre-generated result, so
@@ -148,7 +155,7 @@ test('live try-on fails cleanly while the key is missing', async () => {
   await page.waitForSelector('.error-box', { timeout: 15000 })
   assert.match(
     await page.textContent('.error-box'),
-    /API key has not arrived/,
+    /not available on this deployment/,
     'live path explains the key is missing and points at Demo Mode'
   )
   await page.close()

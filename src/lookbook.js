@@ -52,4 +52,55 @@ export function looksUsingGarment(garmentId) {
   return loadLooks().filter((l) => (l.garmentIds || []).includes(garmentId)).length
 }
 
+/** Outfit slot for a garment category: one piece per slot, max 3. */
+export function slotOfCategory(category) {
+  if (category === 'Dresses') return 'dress'
+  if (category === 'Outerwear') return 'outerwear'
+  if (category === 'Bottoms') return 'bottom'
+  return 'top'
+}
+
+/**
+ * Add a garment to a look (array of ids), respecting one-per-slot: a
+ * dress replaces top+bottom, a top/bottom replaces a dress, otherwise
+ * the same slot is replaced. Returns { next, replacedIds, alreadyIn }
+ * so the UI can tell the shopper exactly what was swapped out instead
+ * of changing the look silently.
+ */
+export function addGarmentToLook(currentIds, garment, garmentByIdFn) {
+  if (currentIds.includes(garment.id)) {
+    return { next: [...currentIds], replacedIds: [], alreadyIn: true }
+  }
+  const slot = slotOfCategory(garment.category)
+  const replacedIds = []
+  let next = currentIds.filter((id) => {
+    const other = garmentByIdFn(id)
+    if (!other) return false
+    const os = slotOfCategory(other.category)
+    let keep
+    if (slot === 'dress') keep = os === 'outerwear'
+    else if (os === 'dress') keep = slot === 'outerwear'
+    else keep = os !== slot
+    if (!keep) replacedIds.push(id)
+    return keep
+  })
+  next.push(garment.id)
+  if (next.length > MAX_GARMENTS_PER_LOOK) {
+    replacedIds.push(...next.slice(0, next.length - MAX_GARMENTS_PER_LOOK))
+    next = next.slice(-MAX_GARMENTS_PER_LOOK)
+  }
+  return { next, replacedIds, alreadyIn: false }
+}
+
+/** Identity of a look for duplicate detection: same model + same pieces. */
+export function lookKey(look) {
+  return `${look.modelId || ''}|${[...(look.garmentIds || [])].sort().join(',')}`
+}
+
+/** An already-saved look with the same model and pieces, or null. */
+export function findDuplicateLook(looks, candidate) {
+  const key = lookKey(candidate)
+  return looks.find((l) => lookKey(l) === key) || null
+}
+
 export { MAX_GARMENTS_PER_LOOK }

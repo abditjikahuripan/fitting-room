@@ -226,26 +226,29 @@ export const GARMENTS = [
   },
   {
     id: 'burgundy-gown',
-    name: 'Burgundy Satin Evening Gown',
+    // Renamed 11 Dec 2026 (bug hunt): the photo actually shows a deep
+    // purple off-the-shoulder fitted dress, not a burgundy satin gown.
+    // The id/filename stay for saved-look compatibility.
+    name: 'Purple Off-Shoulder Evening Dress',
     category: 'Dresses',
     price: 79,
     currency: 'USD',
-    fabric: 'Satin, fully lined',
+    fabric: 'Stretch knit, fully lined',
     fit: 'fitted',
     wearsPerMonth: 1,
     image: 'assets/garments/burgundy-gown.jpg',
-    blurb: 'Rich burgundy satin for the nights that matter.',
+    blurb: 'Deep purple, off the shoulder, fitted through the waist — for evenings that matter.',
     // Demo-Mode composite crop: fractions [x0, y0, x1, y1] of the photo
     // used for the simulated preview (cuts the model's arms at the sides).
     // See src/demoMode.js. Photos without a person need no crop.
     crop: [0.36, 0.58, 0.64, 1.0],
     sizes: ['XS', 'S', 'M', 'L', 'XL'],
     chart: {
-      XS: { chest: 80, waist: 62, hips: 86, length: 138 },
-      S: { chest: 84, waist: 66, hips: 90, length: 140 },
-      M: { chest: 88, waist: 70, hips: 94, length: 142 },
-      L: { chest: 94, waist: 76, hips: 100, length: 144 },
-      XL: { chest: 100, waist: 82, hips: 106, length: 146 }
+      XS: { chest: 80, waist: 62, hips: 86, length: 108 },
+      S: { chest: 84, waist: 66, hips: 90, length: 110 },
+      M: { chest: 88, waist: 70, hips: 94, length: 112 },
+      L: { chest: 94, waist: 76, hips: 100, length: 114 },
+      XL: { chest: 100, waist: 82, hips: 106, length: 116 }
     }
   },
   {

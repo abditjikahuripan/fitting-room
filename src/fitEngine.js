@@ -210,11 +210,52 @@ export function costPerWear(price, wearsPerMonth, monthsKept = 24) {
 }
 
 /**
- * Versatility score: how many saved looks use this garment.
- * 0 looks -> 10 (a new garment has no history yet), then +22 per look,
- * capped at 100. The count is shown next to the score.
+ * Versatility score: how many saved looks use this garment, on top of a
+ * category starting point. Staples pair with more outfits than occasion
+ * pieces, so a plain top starts higher than an evening dress — the UI
+ * shows the starting point and the per-look step next to the score.
+ * +18 per saved look, capped at 100.
  */
-export function versatilityScore(lookCount) {
+export const VERSATILITY_BASE = { Tops: 30, Bottoms: 26, Outerwear: 22, Dresses: 14 }
+export const VERSATILITY_PER_LOOK = 18
+
+export function versatilityScore(lookCount, category) {
   const count = Math.max(0, lookCount | 0)
-  return { score: Math.min(100, 10 + count * 22), looks: count }
+  const base = VERSATILITY_BASE[category] ?? 20
+  return { score: Math.min(100, base + count * VERSATILITY_PER_LOOK), looks: count, base, perLook: VERSATILITY_PER_LOOK }
+}
+
+/**
+ * Plausible adult ranges (cm / kg) for the measurement form. Values
+ * outside these are almost certainly typos (e.g. hips 200), so the UI
+ * rejects them with a visible message instead of silently dropping or
+ * accepting them. One consistent table for every field.
+ */
+export const MEASUREMENT_RANGES = {
+  heightCm: { label: 'Height', unit: 'cm', min: 120, max: 220 },
+  weightKg: { label: 'Weight', unit: 'kg', min: 30, max: 200 },
+  chest: { label: 'Chest', unit: 'cm', min: 55, max: 160 },
+  waist: { label: 'Waist', unit: 'cm', min: 45, max: 160 },
+  hips: { label: 'Hips', unit: 'cm', min: 55, max: 170 }
+}
+
+/**
+ * Validate raw form values (strings). Returns { valid, errors } where
+ * valid holds only in-range numbers and errors maps field -> message.
+ * Empty fields are simply absent (not an error).
+ */
+export function validateBodyInputs(raw) {
+  const valid = {}
+  const errors = {}
+  for (const [field, range] of Object.entries(MEASUREMENT_RANGES)) {
+    const text = String(raw?.[field] ?? '').trim()
+    if (text === '') continue
+    const value = Number(text)
+    if (!Number.isFinite(value) || value < range.min || value > range.max) {
+      errors[field] = `${range.label} ${text} ${range.unit} is outside the plausible range ${range.min}–${range.max} ${range.unit} — it was not used. Check for a typo.`
+    } else {
+      valid[field] = value
+    }
+  }
+  return { valid, errors }
 }

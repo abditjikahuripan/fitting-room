@@ -6,7 +6,8 @@ import {
   fitVerdict,
   estimateMeasurements,
   costPerWear,
-  versatilityScore
+  versatilityScore,
+  validateBodyInputs
 } from '../src/fitEngine.js'
 import { GARMENTS, garmentById } from '../src/data/catalogue.js'
 
@@ -120,10 +121,32 @@ test('costPerWear: formula is shown and the maths checks out', () => {
   assert.match(cpw.formula, /\$0\.25 per wear/)
 })
 
-test('versatilityScore: 0 looks -> 10, grows per look, caps at 100', () => {
-  assert.equal(versatilityScore(0).score, 10)
-  assert.equal(versatilityScore(2).score, 54)
-  assert.equal(versatilityScore(10).score, 100)
+test('versatilityScore: category starting point, +18 per look, caps at 100', () => {
+  // Staples start higher than occasion pieces (bug hunt 11 Dec: every
+  // garment used to start at 10/100).
+  assert.equal(versatilityScore(0, 'Tops').score, 30)
+  assert.equal(versatilityScore(0, 'Bottoms').score, 26)
+  assert.equal(versatilityScore(0, 'Outerwear').score, 22)
+  assert.equal(versatilityScore(0, 'Dresses').score, 14)
+  assert.equal(versatilityScore(2, 'Tops').score, 66)
+  assert.equal(versatilityScore(10, 'Dresses').score, 100)
+  assert.equal(versatilityScore(0, 'Tops').base, 30)
+  assert.equal(versatilityScore(0, 'Tops').perLook, 18)
+})
+
+test('validateBodyInputs: out-of-range values are rejected with a message, never silently', () => {
+  const { valid, errors } = validateBodyInputs({ chest: '86', waist: '180', hips: '200', heightCm: '0', weightKg: '300' })
+  assert.deepEqual(valid, { chest: 86 })
+  for (const f of ['waist', 'hips', 'heightCm', 'weightKg']) assert.ok(errors[f], `${f} has an error message`)
+  assert.match(errors.hips, /200 cm is outside the plausible range 55–170 cm/)
+  assert.match(errors.hips, /was not used/)
+})
+
+test('validateBodyInputs: empty fields are absent, not errors; boundaries pass', () => {
+  const { valid, errors } = validateBodyInputs({ chest: '', waist: '45', hips: '170' })
+  assert.deepEqual(valid, { waist: 45, hips: 170 })
+  assert.deepEqual(errors, {})
+  assert.ok(validateBodyInputs({ waist: 'abc' }).errors.waist)
 })
 
 test('scoreSize: unwearable flag is set when a region is >2 cm too small', () => {

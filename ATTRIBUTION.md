@@ -29,7 +29,7 @@ Direct URLs follow the pattern `https://images.unsplash.com/<photo-id>?w=1000&q=
 | `sky-wool-coat.jpg` | `photo-1539109136881-3be0616acf4b` | Sky Blue Wool Coat |
 | `navy-blazer.jpg` | `photo-1507679799987-c73779587ccf` | Navy Tailored Blazer |
 | `floral-midi-dress.jpg` | `photo-1572804013309-59a88b7e92f1` | Floral Midi Dress |
-| `burgundy-gown.jpg` | `photo-1566174053879-31528523f8ae` | Burgundy Satin Evening Gown |
+| `burgundy-gown.jpg` | `photo-1566174053879-31528523f8ae` | Purple Off-Shoulder Evening Dress (renamed 11 Dec 2026: the photo shows a deep purple off-the-shoulder fitted dress, not a burgundy satin gown; filename/id kept for saved-look compatibility) |
 | `light-jeans.jpg` | `photo-1475178626620-a4d074967452` | Light-Wash Skinny Jeans |
 | `blush-trousers.jpg` | `photo-1594633312681-425c7b97ccd1` | Blush Tapered Trousers |
 
@@ -49,4 +49,4 @@ Direct URLs follow the pattern `https://images.unsplash.com/<photo-id>?w=1000&q=
 - `photo-1515372039744-b8f02a3ae446` — subject's age looked ambiguous; rejected on the no-minors rule (better safe)
 - `photo-1571945153237-4929e783af4a` — tee with profanity + visible Nike logo
 - `photo-1523205771623-e0faa4d2813d` — mountain landscape, not a garment
-- `photo-1595777457583-95e059d581b8` — scarlet satin gown; the subject looked young/borderline (prom-style photo, wrist corsage), rejected on the no-minors rule (better safe) — replaced 9 Dec 2026 by `photo-1566174053879-31528523f8ae` (clearly-adult woman in a burgundy evening gown)
+- `photo-1595777457583-95e059d581b8` — scarlet satin gown; the subject looked young/borderline (prom-style photo, wrist corsage), rejected on the no-minors rule (better safe) — replaced 9 Dec 2026 by `photo-1566174053879-31528523f8ae` (clearly-adult woman in a deep purple off-the-shoulder evening dress)

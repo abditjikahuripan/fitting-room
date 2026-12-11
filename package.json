@@ -1,1 +1,18 @@
-{"description":"AI Virtual Try-On Web Prototype — HackTheFashion Global'26 (Team Pangeran Benawa). Shoppable fitting room powered by the Clothsy AI try-on API.","devDependencies":{"playwright-core":"^1.65.2","vite":"^6.0.0"},"name":"fitting-room-hackthefashion","private":true,"scripts":{"build":"vite build","dev":"vite","preview":"vite preview --port 4173 --strictPort","test":"node --test tests/fitEngine.test.mjs tests/catalogue.test.mjs tests/apiClient.test.mjs tests/imageRefs.test.mjs","test:e2e":"node --test tests/e2e.test.mjs"},"type":"module","version":"0.1.0"}
+{
+  "description": "AI Virtual Try-On Web Prototype \u2014 HackTheFashion Global'26 (Team Pangeran Benawa). Shoppable fitting room powered by the Clothsy AI try-on API.",
+  "devDependencies": {
+    "playwright-core": "^1.65.2",
+    "vite": "^6.0.0"
+  },
+  "name": "fitting-room-hackthefashion",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test": "node --test tests/fitEngine.test.mjs tests/catalogue.test.mjs tests/apiClient.test.mjs tests/imageRefs.test.mjs tests/lookbook.test.mjs",
+    "test:e2e": "node --test tests/e2e.test.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

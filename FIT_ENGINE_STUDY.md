@@ -96,9 +96,12 @@ verdict in seconds; it must never be quoted as a measurement.
 - Cost per wear = `price / (wears per month × 24 months kept)`; the formula
   is printed next to the number (`$24 / (4 wears/mo x 24 mo) = $0.25`).
   The 24-month horizon is an assumption, shown in the open.
-- Versatility = `10 + 22 × (saved looks using the garment)`, capped at 100;
-  the look count is shown next to the score. A new garment starts at 10/100
-  ("no history yet"), not 0 — the baseline is a prior, not a penalty.
+- Versatility = `category base + 18 × (saved looks using the garment)`,
+  capped at 100. Bases: Tops 30, Bottoms 26, Outerwear 22, Dresses 14 —
+  staples pair with more outfits than occasion pieces, so they start
+  higher (changed 11 Dec 2026 after the live bug hunt found every garment
+  starting at an identical 10/100). Base, step and look count are shown
+  next to the score.
 
 ## 2. Demo Mode composite (`src/demoMode.js`) — a simulation, labelled as one
 
