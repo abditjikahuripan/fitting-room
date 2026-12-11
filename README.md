@@ -1,4 +1,4 @@
-# Fitting Room — AI Virtual Try-On Web Prototype
+# Fitting Room — AI Virtual Try-On with a Fit Verdict
 
 **HackTheFashion Global'26 · Team Pangeran Benawa (solo — Abdilla Al Amin) · Track: Try-On Commerce**
 
@@ -61,7 +61,7 @@ tests/                      40 unit tests + e2e (Playwright + headless Firefox)
 
 ## Credit budget (100 total)
 
-See `CREDITS_LOG.md`. Rule: never run the same person+garment twice (idempotency key per unique combination; results cached). Every live try-on is logged with date, garment, result and latency.
+See `CREDITS_LOG.md`. Rule: send a deterministic idempotency key per unique person+garment combination, designed so a retry does not render or charge twice; results already produced are cached in memory for the session and reused. Every live try-on is logged with date, garment, result and latency.
 
 ## Photos
 

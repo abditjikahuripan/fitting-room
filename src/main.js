@@ -50,7 +50,8 @@ const state = {
   progress: '',
   liveError: '',
   compare: [], // look ids selected for compare (max 2)
-  liveStatus: 'unknown' // 'unknown' | 'unavailable' | 'ready'
+  liveStatus: 'unknown', // 'unknown' | 'unavailable' | 'ready'
+  liveCredits: null // real remaining balance from GET /api/account; null = not loaded
 }
 
 const esc = (s) =>
@@ -388,6 +389,13 @@ function tryOnHTML() {
   const lookCost = lookCreditCost() + (g && !state.currentLook.includes(g.id) ? 1 : 0)
   const lookCostLabel =
     g && !state.currentLook.includes(g.id) ? 'This look, including the garment selected above' : 'This look so far'
+  // Real remaining balance when /api/account answered; otherwise say only
+  // what is true (the original budget) — never a stale number that could
+  // be read as the current balance (fresh-eyes audit 11 Dec).
+  const balanceLabel =
+    state.liveCredits != null
+      ? `Live balance right now: <strong>${state.liveCredits} of ${CREDIT_BUDGET} credits</strong> remaining.`
+      : `Original team budget: ${CREDIT_BUDGET} credits.`
   return `
   <div class="step">
     <h3>4 · Consent, then try it on</h3>
@@ -395,7 +403,7 @@ function tryOnHTML() {
       <input type="checkbox" id="f-consent" ${state.consent ? 'checked' : ''}>
       <span>I confirm the person in this photo is an adult who agreed to this try-on, and I have the right to use both the person photo and the garment photo. No photos of minors, ever.</span>
     </label>
-    <p class="credit-line">Credit cost, shown before you confirm: <strong>${cost} credit</strong> per garment when live · <strong>0 credits</strong> in Demo Mode. ${lookCostLabel}: <strong>${lookCost} credit${lookCost === 1 ? '' : 's'}</strong> when live. Budget: ${CREDIT_BUDGET} credits per team.</p>
+    <p class="credit-line">Credit cost, shown before you confirm: <strong>${cost} credit</strong> per garment when live · <strong>0 credits</strong> in Demo Mode. ${lookCostLabel}: <strong>${lookCost} credit${lookCost === 1 ? '' : 's'}</strong> when live. ${balanceLabel}</p>
     <div class="try-actions">
       <button class="btn primary big" id="try-demo" ${ready && state.consent && !state.busy ? '' : 'disabled'}>Try on — Demo Mode (free)</button>
       <button class="btn big" id="try-live" ${ready && state.consent && !state.busy ? '' : 'disabled'}>Try on — Live (Clothsy API)</button>
@@ -667,7 +675,7 @@ function renderHowItWorks() {
     </div>
     <div class="how-card">
     <h3>Credit budget</h3>
-    <p>100 try-ons per team, 1 credit per finished try-on, failures refunded automatically. The app shows the credit cost <em>before</em> you confirm, never runs the same person+garment twice (idempotency key per combination), and logs every live try-on in <code>CREDITS_LOG.md</code>. Demo Mode costs 0 credits.</p>
+    <p>Each team starts with 100 try-on credits, 1 credit per finished try-on, failures refunded automatically. The app shows the credit cost <em>before</em> you confirm, sends a deterministic idempotency key per person+garment combination so a retry is designed not to render or charge twice, and logs every live try-on in <code>CREDITS_LOG.md</code>. Demo Mode costs 0 credits.</p>
     </div>
     <div class="how-card">
     <h3>Responsible use</h3>
@@ -1178,6 +1186,7 @@ async function runTryOn(mode) {
       versatility: vers
     }
     state.tryResults[`${model.id}:${g.id}`] = { source: 'live', src: done.resultUrl }
+    checkLiveStatus() // refresh the displayed remaining balance after spending
   } catch (err) {
     if (err instanceof ApiNotConfiguredError) {
       state.liveStatus = 'unavailable'
@@ -1203,8 +1212,11 @@ async function checkLiveStatus() {
   try {
     const credits = await getCredits()
     state.liveStatus = credits.configured ? 'ready' : 'unavailable'
+    state.liveCredits =
+      credits.configured && typeof credits.credits === 'number' ? credits.credits : null
   } catch {
     state.liveStatus = 'unavailable'
+    state.liveCredits = null
   }
   render()
 }
