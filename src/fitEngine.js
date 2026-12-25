@@ -162,6 +162,25 @@ export function fitVerdict(garment, measurements) {
 }
 
 /**
+ * Return-risk band: a deterministic HEURISTIC derived only from the fit
+ * verdict, so the shopper (and the retailer) sees the decision the verdict
+ * implies. It is NOT a measured return probability — no returns data was
+ * available to calibrate it, and the UI labels it as a heuristic. Bands:
+ * Ideal -> Low; Slightly snug / Loose -> Moderate; Too snug / Too loose /
+ * Too small -> High (ordering that size/cut is the return-prone choice).
+ */
+export function returnRiskBand(verdict) {
+  const v = String(verdict ?? '')
+  if (v === 'Ideal') {
+    return { band: 'Low', note: 'Best size sits inside the ideal ease range — the lowest-risk order this engine can identify.' }
+  }
+  if (v === 'Slightly snug' || v === 'Loose') {
+    return { band: 'Moderate', note: 'Wearable, but off the ideal ease range — check the reasons before ordering.' }
+  }
+  return { band: 'High', note: 'No size of this cut fits these measurements well — ordering it is the return-prone choice; try another cut.' }
+}
+
+/**
  * Rough body-measurement estimate from height/weight/gender.
  * These are population-average approximations, NOT a measurement. The UI
  * always labels them as estimates and invites the shopper to measure

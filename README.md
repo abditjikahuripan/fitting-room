@@ -13,7 +13,7 @@ A shoppable fitting room, not a demo button: upload your photo once, try on a cu
 | Feature | How it works | Cost |
 |---|---|---|
 | **Fitting Room** | Pick a sample model or upload your photo → pick a garment → consent → try on | — |
-| **Fit Verdict Engine** | Deterministic: body measurements vs the garment's size chart → verdict (Ideal / Slightly snug / Loose / Too snug / Too loose / Too small) + reasons + per-size scores. Pure JS, unit-tested, zero API cost. | 0 credits |
+| **Fit Verdict Engine** | Deterministic: body measurements vs the garment's size chart → verdict (Ideal / Slightly snug / Loose / Too snug / Too loose / Too small) + reasons + per-size scores + a decision line (order size, price, cost per wear, return-risk band — a labelled heuristic, not a measured probability). Pure JS, unit-tested, zero API cost. | 0 credits |
 | **Outfit Builder / Lookbook** | Chain garments into a look (top + bottom + outerwear, or dress + outerwear), save to the browser lookbook, compare two looks side by side, share a look. | — |
 | **Cost-Per-Wear & Versatility** | Price ÷ (wears/month × months kept), formula shown; versatility from a per-category starting point (staples start higher) plus how many saved looks use the garment. | 0 credits |
 | **Demo Mode** | Real pre-generated Clothsy AI results for 6 model+garment pairs (11 Dec 2026), labelled **AI-generated try-on (Clothsy API)**; any other pair shows a simulated preview — the garment photo composited over the model photo in your browser, clearly labelled **SIMULATED PREVIEW — not a live Clothsy AI result**. Full flow testable with no key and no credits. | 0 credits |
@@ -48,7 +48,7 @@ api/account.js              GET  /api/account — credit balance (503 while CLOT
 api/imageRefs.js            Resolve/upload image references (relative path → absolute URL, data URL → POST /images)
 public/assets/              Stock photos (Unsplash License) — never hotlinked
 public/assets/demo/         6 pre-generated real Clothsy AI try-on results (11 Dec 2026) served by Demo Mode
-tests/                      40 unit tests + e2e (Playwright + headless Firefox)
+tests/                      41 unit tests + e2e (Playwright + headless Firefox)
 ```
 
 ## Rules compliance (verified from the official rules, 9 Dec 2026)

@@ -8,7 +8,7 @@
  * leave the browser.
  */
 import { GARMENTS, MODELS, CATEGORIES, CREDIT_COST_PER_GARMENT, CREDIT_BUDGET, garmentById, modelById } from './data/catalogue.js'
-import { fitVerdict, estimateMeasurements, costPerWear, versatilityScore, validateBodyInputs } from './fitEngine.js'
+import { fitVerdict, estimateMeasurements, costPerWear, versatilityScore, validateBodyInputs, returnRiskBand } from './fitEngine.js'
 import { simulateTryOn, pregeneratedResult, pregeneratedEntry, readUploadAsDataUrl } from './demoMode.js'
 import { ApiNotConfiguredError, ApiError, startTryon, waitForTryon, getCredits } from './apiClient.js'
 import {
@@ -219,6 +219,7 @@ function renderRack() {
     <div class="hero-text">
       <h1>A shoppable fitting room, not a demo button.</h1>
       <p>Upload your photo once, try on a curated rack, get a deterministic fit verdict and a size recommendation for every garment — and see what each outfit really costs you per wear.</p>
+      <p class="impact-strip"><strong>Why:</strong> industry reporting puts online apparel returns around 20–30% of orders, with fit/size the dominant reason. A try-on image answers “how does it look?” — Fitting Room also answers “which size, at what return risk, for how much per wear?” <em>before</em> anything ships.</p>
       <div class="hero-actions">
         <button class="btn primary big" data-goto="fitting-room">Open the Fitting Room</button>
         <a class="btn big" href="#/how-it-works">How it works</a>
@@ -359,9 +360,11 @@ function verdictHTML(g) {
         `<p class="warn-box">⚠ Size ${esc(selectedSize)} is ${stepsAway} sizes away from the recommended ${esc(v.bestSize)} (fit score ${selectedScore}/100 vs ${v.bestScore}/100) — expect a ${g.sizes.indexOf(selectedSize) > g.sizes.indexOf(v.bestSize) ? 'much looser' : 'much tighter'} fit than intended.</p>`
       )
     }
+    const risk = returnRiskBand(v.verdict)
     verdictBlock = `
     <div class="verdict">
       <div class="verdict-head"><span class="verdict-label ${verdictTone(v.verdict)}">${esc(v.verdict)}</span><span>Best size: <strong>${esc(v.bestSize)}</strong> · Fit score <strong>${v.bestScore}/100</strong></span></div>
+      <p class="decision-line"><strong>Decision:</strong> order size <strong>${esc(v.bestSize)}</strong> · $${g.price} · ${fmtMoney(cpw.perWear)} per wear · return-risk band <strong>${esc(risk.band)}</strong> <span class="muted">(deterministic heuristic from the verdict — ${esc(risk.note)} Not a measured probability.)</span></p>
       <ul>${v.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       <p class="muted">All sizes: ${v.perSize.map((s) => `${s.size} ${s.score}`).join(' · ')}</p>
       <label>Size to try on:
@@ -660,6 +663,16 @@ function renderHowItWorks() {
       <li><strong>Try it on.</strong> Demo Mode (free — real pre-generated AI results for 6 pairs, labelled simulation for the rest) or Live (Clothsy API, 1 credit per garment).</li>
       <li><strong>Build a look.</strong> Chain garments into a complete outfit, see the credit cost up front, save it to your Lookbook, compare looks side by side.</li>
     </ol>
+    </div>
+    <div class="how-card how-wide">
+    <h3>Judge quick path (60 seconds, 0 credits)</h3>
+    <ol>
+      <li>Open the <strong>Fitting Room</strong> — Maya is the stated default model.</li>
+      <li>Enter chest 86, waist 70 (cm), then pick the <strong>Classic White Tee</strong>: read the Fit Verdict (Ideal, size M), decision line and return-risk band.</li>
+      <li>Tick consent and run <strong>Demo Mode</strong>: a real Clothsy AI result from 11 Dec 2026, with its measured latency and before/after slider.</li>
+      <li>Add the tee plus a bottom to a look, save it, and compare two looks in the <strong>Lookbook</strong> — every piece carries its own source label.</li>
+    </ol>
+    <p class="muted">Live try-on (1 credit per garment) is also ready for any other pair; the credit cost is always shown before you confirm.</p>
     </div>
     <div class="how-card">
     <h3>The Clothsy API (live path)</h3>

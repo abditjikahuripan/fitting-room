@@ -7,7 +7,8 @@ import {
   estimateMeasurements,
   costPerWear,
   versatilityScore,
-  validateBodyInputs
+  validateBodyInputs,
+  returnRiskBand
 } from '../src/fitEngine.js'
 import { GARMENTS, garmentById } from '../src/data/catalogue.js'
 
@@ -152,4 +153,16 @@ test('validateBodyInputs: empty fields are absent, not errors; boundaries pass',
 test('scoreSize: unwearable flag is set when a region is >2 cm too small', () => {
   const s = scoreSize(whiteTee, 'M', { chest: 95, waist: 74 })
   assert.equal(s.unwearable, true)
+})
+
+test('returnRiskBand: deterministic heuristic band per verdict, never a probability', () => {
+  assert.equal(returnRiskBand('Ideal').band, 'Low')
+  assert.equal(returnRiskBand('Slightly snug').band, 'Moderate')
+  assert.equal(returnRiskBand('Loose').band, 'Moderate')
+  assert.equal(returnRiskBand('Too snug — try another cut').band, 'High')
+  assert.equal(returnRiskBand('Too loose — try another cut').band, 'High')
+  assert.equal(returnRiskBand('Too small — size up (or pick another cut)').band, 'High')
+  for (const v of ['Ideal', 'Loose', 'Too small — size up (or pick another cut)']) {
+    assert.ok(!/%/.test(returnRiskBand(v).note), 'band note must not claim a measured percentage')
+  }
 })
